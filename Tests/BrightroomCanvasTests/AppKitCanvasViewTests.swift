@@ -61,6 +61,24 @@ struct AppKitCanvasViewTests {
     }
   }
 
+  @Test func `Replacing the developed pixels preserves a zoomed viewport`() throws {
+    let canvas = Self.makeCanvas()
+    let window = Self.makeWindow(containing: canvas)
+    defer { canvas.invalidate(); window.close() }
+    canvas.frame = CGRect(x: 0, y: 0, width: 300, height: 300)
+    canvas.layout()
+    canvas.areAnimationsEnabled = false
+    canvas.scrollWheel(with: try Self.scrollEvent(deltaY: 100, phase: Self.began, command: true))
+    let position = canvas.navigation.position
+    #expect(position.scale > canvas.navigation.fitScale)
+    let metalView = try #require(canvas.surface.canvasView)
+    let image = CIImage(color: .red).cropped(to: CGRect(origin: .zero, size: Self.imageSize))
+    canvas.setSource(.init(editingSourceImage: image, imageSize: Self.imageSize))
+    #expect(canvas.source.editingSourceImage === image)
+    #expect(canvas.surface.canvasView === metalView)
+    #expect(canvas.navigation.position == position)
+  }
+
   // MARK: - Lifecycle
 
   @Test

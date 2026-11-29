@@ -23,6 +23,7 @@ struct EditingCanvasRepresentable: NSViewRepresentable {
 
   func updateNSView(_ canvasView: EditingCanvasView, context: Context) {
     canvasView.areAnimationsEnabled = areAnimationsEnabled
+    canvasView.setSource(source)
     canvasView.setAdjustmentRendering(adjustmentRendering)
     canvasView.setFeature(feature)
     canvasView.reportEditingTarget(editingTarget)

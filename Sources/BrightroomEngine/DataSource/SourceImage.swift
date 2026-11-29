@@ -21,6 +21,7 @@
 
 import CoreImage
 import ImageIO
+import UniformTypeIdentifiers
 
 #if canImport(UIKit)
 import UIKit
@@ -39,6 +40,9 @@ public enum SourceImageError: Error {
   /// The data or file cannot be read as an image, or its pixel size cannot be
   /// determined.
   case unreadableImage
+
+  /// The input was identified as RAW but its original cannot be developed.
+  case unsupportedRAW
 
   /// The Photos library could not provide the asset's image data.
   case assetUnavailable(underlyingError: (any Error)?)
@@ -59,6 +63,28 @@ public enum SourceImageError: Error {
 /// images. Comparing is constant time whatever the image size. Keep the
 /// value you loaded (for example in a document) instead of loading again.
 public struct SourceImage: Hashable, Sendable {
+
+  /// The kind of input available to an editor. A RAW source retains its original bytes.
+  public enum Kind: Equatable, Sendable {
+    case bitmap
+    case raw(RAWProperties)
+  }
+
+  /// The selected decoder and the settings it reads from the original.
+  public struct RAWProperties: Equatable, Sendable {
+    /// Neutral temperature in Kelvin.
+    public let asShotTemperature: Float
+    public let asShotTint: Float
+    /// The decoder's baseline, in stops. Development compensation starts at zero.
+    public let baselineExposure: Float
+    public let decoderVersion: CIRAWDecoderVersion
+  }
+
+  /// Whether the document can redevelop this source from its original sensor data.
+  public var kind: Kind {
+    if case .raw(let original) = storage.backing { return .raw(original.properties) }
+    return .bitmap
+  }
 
   /// The pixel size with the orientation applied: the domain features of
   /// this image are authored in.
@@ -87,7 +113,7 @@ public struct SourceImage: Hashable, Sendable {
   ///   image is the full-resolution, lazily decoded input documents render
   ///   over.
   public func makeCIImage(maxPixelSize: CGFloat? = nil) -> CIImage {
-    storage.makeOrientedCIImage(maxPixelSize: maxPixelSize)
+    Preprocessor(asShot: self).makeImage(maxPixelSize: maxPixelSize)
   }
 }
 
@@ -95,27 +121,15 @@ public struct SourceImage: Hashable, Sendable {
 
 extension SourceImage {
 
-  /// Creates an image that reads encoded image data, such as JPEG, HEIF, or
-  /// PNG. The data is kept and decoded when needed.
+  /// Opens encoded image data. Supported RAW inputs retain the original for development.
   public init(data: Data) throws {
-    guard let imageSource = CGImageSourceCreateWithData(data as CFData, nil) else {
-      throw SourceImageError.unreadableImage
-    }
-    try self.init(imageSource: imageSource)
+    try self.init(data: data, identifierHint: nil, requiresRAW: false)
   }
 
-  /// Creates an image that reads a local file when needed.
-  ///
-  /// The file must stay in place and unchanged for as long as a document
-  /// renders from this image.
+  /// Opens a local image. A bitmap file is read lazily and must stay in place.
+  /// A RAW file's bytes are retained, so it can be moved after initialization.
   public init(contentsOf fileURL: URL) throws {
-    guard fileURL.isFileURL else {
-      throw SourceImageError.notFileURL(fileURL)
-    }
-    guard let imageSource = CGImageSourceCreateWithURL(fileURL as CFURL, nil) else {
-      throw SourceImageError.unreadableImage
-    }
-    try self.init(imageSource: imageSource)
+    try self.init(fileURL: fileURL, requiresRAW: false)
   }
 
   /// Creates an image from decoded pixels, oriented by `orientation`.
@@ -133,84 +147,81 @@ extension SourceImage {
   /// - Precondition: `image.cgImage` is not nil.
   public init(image: UIImage) {
     precondition(image.cgImage != nil, "SourceImage(image:) requires a bitmap-backed UIImage.")
-    let decoded = ImageDecoding.makeDecodedCGImage(from: image.cgImage!) ?? image.cgImage!
-    self.init(cgImage: decoded, orientation: CGImagePropertyOrientation(image.imageOrientation))
+    self.init(cgImage: image.cgImage!, orientation: CGImagePropertyOrientation(image.imageOrientation))
   }
   #endif
 
-  /// Creates an image by developing RAW data with Core Image's default RAW
-  /// settings.
-  ///
-  /// The RAW data is developed here, once and synchronously; the value keeps
-  /// already-oriented, 16-bit floating-point pixels in extended-linear
-  /// Display-P3. This preserves developed precision and extended range for
-  /// subsequent edits, using eight bytes per pixel before preview buffers.
-  /// Developing takes hundreds of
-  /// milliseconds for a 12 MP RAW and more for larger ones, so call this off
-  /// the main actor.
+  /// Opens RAW data for non-destructive development.
   public init(rawData: Data) throws {
-    guard let filter = CIFilter(imageData: rawData, options: [:]) else {
-      throw SourceImageError.unreadableImage
-    }
-    try self.init(developing: filter)
+    try self.init(data: rawData, identifierHint: nil, requiresRAW: true)
   }
 
-  /// Creates an image by developing a local RAW file with Core Image's
-  /// default RAW settings.
-  ///
-  /// The file is developed here, once and synchronously; the value keeps the
-  /// developed pixels, already oriented, and does not read the file again.
-  /// As with `init(rawData:)`, the bitmap uses 16-bit floating-point
-  /// extended-linear Display-P3. Call this off the main actor.
+  /// Opens a local RAW file and retains the original bytes.
   public init(rawContentsOf fileURL: URL) throws {
-    guard fileURL.isFileURL else {
-      throw SourceImageError.notFileURL(fileURL)
-    }
-    guard let filter = CIFilter(imageURL: fileURL, options: [:]) else {
-      throw SourceImageError.unreadableImage
-    }
-    try self.init(developing: filter)
+    try self.init(fileURL: fileURL, requiresRAW: true)
   }
 
-  /// Shared by every RAW development: creating a context is costly, and a
-  /// context is safe to use from several threads.
-  private static let rawDevelopmentContext = CIContext(options: [
-    .workingColorSpace: rawDevelopmentColorSpace,
-    .workingFormat: CIFormat.RGBAh,
-    .cacheIntermediates: false,
-  ])
-
-  private static let rawDevelopmentColorSpace = CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)!
-
-  private init(developing rawFilter: CIFilter) throws {
-    guard
-      let output = rawFilter.outputImage,
-      output.extent.isInfinite == false,
-      output.extent.isEmpty == false,
-      let developed = Self.rawDevelopmentContext.createCGImage(
-        output,
-        from: output.extent,
-        format: .RGBAh,
-        colorSpace: Self.rawDevelopmentColorSpace,
-        deferred: false
-      )
-    else {
-      throw SourceImageError.unreadableImage
-    }
-    self.init(cgImage: developed, orientation: .up)
-  }
-
-  private init(imageSource: CGImageSource) throws {
-    guard let metadata = ImageDecoding.makeImageMetadata(from: imageSource) else {
-      throw SourceImageError.unreadableImage
-    }
-    self.init(
-      storage: Storage(
-        imageSource: imageSource,
-        orientation: metadata.orientation,
-        pixelSize: metadata.pixelSize
-      )
+  private init(data: Data, identifierHint: String?, requiresRAW: Bool) throws {
+    try self.init(
+      identifierHint: identifierHint, requiresRAW: requiresRAW,
+      imageSource: CGImageSourceCreateWithData(data as CFData, nil),
+      declaresDNG: {
+        DNGHeader.containsVersion { offset, count in
+          guard offset <= data.count, count <= data.count - offset else { return Data() }
+          let start = data.startIndex + offset
+          return data.subdata(in: start..<(start + count))
+        }
+      },
+      originalData: { data }
     )
+  }
+
+  private init(fileURL: URL, requiresRAW: Bool) throws {
+    guard fileURL.isFileURL else { throw SourceImageError.notFileURL(fileURL) }
+    try self.init(
+      identifierHint: UTType(filenameExtension: fileURL.pathExtension)?.identifier,
+      requiresRAW: requiresRAW,
+      imageSource: CGImageSourceCreateWithURL(fileURL as CFURL, nil),
+      declaresDNG: {
+        let file = try FileHandle(forReadingFrom: fileURL)
+        defer { try? file.close() }
+        return try DNGHeader.containsVersion { offset, count in
+          try file.seek(toOffset: UInt64(offset))
+          return try file.read(upToCount: count) ?? Data()
+        }
+      },
+      originalData: { try Data(contentsOf: fileURL) }
+    )
+  }
+
+  private init(
+    identifierHint: String?, requiresRAW: Bool,
+    imageSource: CGImageSource?, declaresDNG: () throws -> Bool, originalData: () throws -> Data
+  ) throws {
+    guard let source = imageSource, let type = CGImageSourceGetType(source) as String? else {
+      throw SourceImageError.unreadableImage
+    }
+    var rawType: String?
+    if UTType(type)?.conforms(to: .rawImage) == true {
+      rawType = type
+    } else if type == UTType.tiff.identifier, try declaresDNG() {
+      rawType = "com.adobe.raw-image"
+    }
+    if rawType == nil, type == UTType.tiff.identifier, let identifierHint,
+      UTType(identifierHint)?.conforms(to: .rawImage) == true {
+      rawType = identifierHint
+    }
+
+    if let rawType {
+      let raw = try RAWOriginal(data: originalData(), identifier: rawType)
+      self.init(storage: Storage(backing: .raw(raw), orientation: raw.orientation, pixelSize: raw.asShotImage.extent.size))
+    } else {
+      guard !requiresRAW else { throw SourceImageError.unsupportedRAW }
+      guard let metadata = ImageDecoding.makeImageMetadata(from: source) else {
+        throw SourceImageError.unreadableImage
+      }
+      self.init(storage: Storage(backing: .imageSource(source), orientation: metadata.orientation, pixelSize: metadata.pixelSize))
+    }
   }
 }
 
@@ -228,14 +239,14 @@ extension SourceImage {
     options.version = .current
 
     let requestID = PhotosRequestID()
-    let data: Data = try await withTaskCancellationHandler {
+    let (data, identifier): (Data, String?) = try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { continuation in
         requestID.value = PHImageManager.default().requestImageDataAndOrientation(
           for: asset,
           options: options
-        ) { data, _, _, info in
+        ) { data, identifier, _, info in
           if let data {
-            continuation.resume(returning: data)
+            continuation.resume(returning: (data, identifier))
           } else {
             continuation.resume(
               throwing: SourceImageError.assetUnavailable(
@@ -248,7 +259,7 @@ extension SourceImage {
     } onCancel: {
       requestID.cancel()
     }
-    try self.init(data: data)
+    try self.init(data: data, identifierHint: identifier, requiresRAW: false)
   }
 }
 
@@ -284,8 +295,9 @@ extension SourceImage {
     enum Backing {
       /// Encoded data or a file, read through ImageIO.
       case imageSource(CGImageSource)
-      /// Decoded pixels, including developed RAW images.
+      /// Bitmap-backed input.
       case bitmap(CGImage)
+      case raw(RAWOriginal)
     }
 
     let backing: Backing
@@ -295,8 +307,8 @@ extension SourceImage {
 
     let pixelSize: CGSize
 
-    init(imageSource: CGImageSource, orientation: CGImagePropertyOrientation, pixelSize: CGSize) {
-      self.backing = .imageSource(imageSource)
+    init(backing: Backing, orientation: CGImagePropertyOrientation, pixelSize: CGSize) {
+      self.backing = backing
       self.orientation = orientation
       self.pixelSize = pixelSize
     }
@@ -306,64 +318,6 @@ extension SourceImage {
       self.orientation = orientation
       self.pixelSize = CGSize(width: bitmap.width, height: bitmap.height)
         .applying(cgOrientation: orientation)
-    }
-
-    /// The unoriented, full-resolution pixels as a lazy Core Image recipe.
-    func makeUnorientedCIImage() -> CIImage {
-      switch backing {
-      case .imageSource(let imageSource):
-        return CIImage(cgImageSource: imageSource, index: 0, options: [:])
-      case .bitmap(let cgImage):
-        return CIImage(cgImage: cgImage)
-      }
-    }
-
-    /// Unoriented pixels downsampled so that the SHORT side is at most
-    /// `shortSideLength`, as the editing source is prepared. See
-    /// `ImageDecoding.makeResizedCGImage(from:shortSideLength:)`.
-    func makeResizedCGImage(shortSideLength: CGFloat) -> CGImage? {
-      switch backing {
-      case .imageSource(let imageSource):
-        return ImageDecoding.makeResizedCGImage(
-          from: imageSource,
-          shortSideLength: shortSideLength
-        )
-      case .bitmap(let cgImage):
-        return ImageDecoding.makeResizedCGImage(from: cgImage, shortSideLength: shortSideLength)
-      }
-    }
-
-    func makeOrientedCIImage(maxPixelSize: CGFloat?) -> CIImage {
-      let image: CIImage
-      if let maxPixelSize, max(pixelSize.width, pixelSize.height) > maxPixelSize {
-        image = makeDownsampledOrientedCIImage(maxPixelSize: maxPixelSize)
-      } else {
-        image = makeUnorientedCIImage().oriented(orientation)
-      }
-      return image.transformed(
-        by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY)
-      )
-    }
-
-    private func makeDownsampledOrientedCIImage(maxPixelSize: CGFloat) -> CIImage {
-      switch backing {
-      case .imageSource(let imageSource):
-        let options: [CFString: Any] = [
-          kCGImageSourceCreateThumbnailFromImageAlways: true,
-          kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
-          kCGImageSourceCreateThumbnailWithTransform: false,
-          kCGImageSourceShouldCacheImmediately: true,
-        ]
-        if let thumbnail = CGImageSourceCreateThumbnailAtIndex(imageSource, 0, options as CFDictionary) {
-          return CIImage(cgImage: thumbnail).oriented(orientation)
-        }
-      case .bitmap:
-        break
-      }
-      let scale = maxPixelSize / max(pixelSize.width, pixelSize.height)
-      return makeUnorientedCIImage()
-        .oriented(orientation)
-        .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
     }
   }
 }

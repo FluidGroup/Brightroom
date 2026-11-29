@@ -217,7 +217,7 @@ enum ExampleFeatureRendering {
   /// pixels. The output is scaled instead.
   static func preview(of document: ImageEditorDocument, maxPixelSize: CGFloat = 1024) throws -> CIImage {
     let output = try FeatureRenderer().makeImage(
-      from: document.source.makeCIImage(),
+      from: document.makeInputImage(),
       feature: document.feature
     )
     let longerSide = max(output.extent.width, output.extent.height)
@@ -235,7 +235,7 @@ enum ExampleFeatureRendering {
   /// requested region.
   static func region(_ region: CGRect, of document: ImageEditorDocument) throws -> CIImage {
     try FeatureRenderer().makeImage(
-      from: document.source.makeCIImage(),
+      from: document.makeInputImage(),
       feature: document.feature
     )
     .cropped(to: region)

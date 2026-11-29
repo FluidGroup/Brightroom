@@ -144,7 +144,7 @@ final class EditingCanvasView: UIView, ViewportDisplayLinkOwner {
   }
 
   /// The prepared image the feature is authored over.
-  private let source: EditingCanvasSource
+  private var source: EditingCanvasSource
 
   /// The feature as EditingCanvasView last received or changed it.
   ///
@@ -580,6 +580,13 @@ final class EditingCanvasView: UIView, ViewportDisplayLinkOwner {
   /// first crop guide.
   func loadFeature() {
     load(crop: CropGuideState(cropFeature: feature.crop, imageSize: source.imageSize))
+    updateDisplay()
+  }
+
+  /// Replaces the pixels of the same original while keeping its tool and viewport state.
+  func setSource(_ source: EditingCanvasSource) {
+    guard source.editingSourceImage !== self.source.editingSourceImage else { return }
+    self.source = source
     updateDisplay()
   }
 
