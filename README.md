@@ -127,9 +127,25 @@ For large images, prefer `SourceImage(contentsOf:)` or `SourceImage(data:)`, whi
 
 Customize the aspect ratio policy and filters through `ImageEditor.Options`, and button labels through `ImageEditor.LocalizedStrings`. Filters default to an empty list; supply your own `FilterFeature` values through `options.filters`. An effect of your own that every edit of the image should include (an automatic retouch, say) goes in the document's `feature.effects.custom`, evaluated after the editor's adjustments; the editor never edits it, and Reset keeps it. The [sample filters](Dev/Sources/SwiftUIDemo/DemoFilters.swift) are included only in the demo app. For a custom layout and controls, start with [`ImageEditorCanvas`](Sources/BrightroomUI/Shared/Canvas/ImageEditorCanvas.swift), which edits the same document through a binding and leaves committing undo steps to you; put it in an [`ImageEditorCanvasReader`](Sources/BrightroomUI/Shared/Canvas/ImageEditorCanvasReader.swift) to rotate, reset, or apply the crop from your own controls. See the [SwiftUI demo](Dev/Sources/SwiftUIDemo/ContentView.swift) for complete integrations.
 
+### Developing RAW Images
+
+A supported RAW file or data buffer retains its original bytes. Read `source.kind` to discover its shooting white balance and baseline exposure. A document applies its RAW development before every feature, so you can change white balance after cropping or masking and keep the composition.
+
+```swift
+if case .raw(let properties) = document.source.kind {
+  try document.setRAWDevelopment(.init(
+    whiteBalance: .temperatureTint(kelvin: 5000, tint: properties.asShotTint),
+    exposureEV: 1
+  ))
+  document.commit()
+}
+```
+
+`document.makeInputImage()` builds the full-resolution input with these settings. `source.makeCIImage()` uses the shooting settings. Passing `RAWDevelopment()` to the document restores them.
+
 ### Saving and Resuming an Edit
 
-A document is a value, so keeping it keeps the edit and its undo history. To resume after the app restarts, store a reference to the source image and the feature's values in your own format, then rebuild the document with `ImageEditorDocument(source:feature:history:)`. Saving the history is optional; see [Saving parametric edits](docs/parametric-persistence.md).
+A document is a value, so keeping it keeps the edit and its undo history. To resume after the app restarts, store a reference to the source image and the feature and RAW development values from `document.snapshot` in your own format. Rebuild the document with `ImageEditorDocument(source:snapshot:history:)`. You can also save the undo and redo snapshots. [Saving parametric edits](docs/parametric-persistence.md)
 
 ### Exporting Large Images
 

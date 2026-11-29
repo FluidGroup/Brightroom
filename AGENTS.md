@@ -66,17 +66,15 @@ open Dev/Brightroom.xcodeproj
 2. **BrightroomEngine** - Source images and editing documents (depends on BrightroomParametric)
    - `Sources/BrightroomEngine/DataSource/` - `SourceImage`: the image a
      document is authored over (data, file, `UIImage`, `CGImage`, RAW, Photos
-     asset), with its oriented `pixelSize`
+     asset), with its oriented `pixelSize` and bitmap or RAW `kind`
    - `Sources/BrightroomEngine/Core/` - `EditingDocument<Content>` (the source
-     image, the root feature, and its commit-style `History`;
-     `render(options:)`), and the package `PreviewSourceLoader`. The document
-     holds the edit and its history; the loader only prepares preview pixels
-     for BrightroomUI's editors: `await load()` decodes the image once, off
-     the main actor, into a `PreviewSource` (a thumbnail and the GPU-resident
-     editing source) and publishes its `phase` (`.idle`, `.loading`,
-     `.loaded`, `.failed`) on the main actor
-   - `Sources/BrightroomEngine/Engine/` - internal image decoding
-     (`ImageDecoding`) and the preview's GPU upload (`PreviewTextureUpload`)
+     image, RAW development, the root feature, and their commit-style
+     `History`) and the package `PreviewSourceLoader`. The loader prepares
+     a thumbnail and GPU-resident editing source off the main actor for the
+     requested development and size. Feature edits reuse those pixels.
+   - `Sources/BrightroomEngine/Engine/` - `Preprocessor` decodes bitmaps
+     or develops RAW originals into the oriented input to the root feature.
+     Preview and export share this stage.
    - Uses swift-state-graph for observable state (`PreviewSourceLoader.phase`)
 
 3. **BrightroomUI** - SwiftUI image editing components (UIKit internally on
@@ -103,8 +101,8 @@ one word per concept in names and docs.
   edit is authored over. It is fixed for a document's lifetime.
 - **Feature**: one step of an edit. The **root feature** is the feature a
   document holds, such as `ImageEditorFeature`.
-- **Document** (`EditingDocument`): the source image, the root feature, and
-  its undo history. "Document" means only this type; do not call a root
+- **Document** (`EditingDocument`): the source image, RAW development, the root
+  feature, and their undo history. "Document" means only this type; do not call a root
   feature a document.
 - **Editor** (`ImageEditor`) and **canvas** (`ImageEditorCanvas`): the UI that
   edits a document through a binding. The host owns the document; the UI
@@ -133,8 +131,8 @@ The project uses swift-state-graph for observable state. When modifying state-re
 - Documents flow from the host's binding (`Binding<ImageEditorDocument>`)
   into `EditingCanvasView`; each completed operation is written back to the
   binding once, never per gesture tick and never during a view update
-- A document compares by value; writes that leave the feature equal are
-  dropped, so they add no history checkpoint
+- A document compares by value. A commit adds an undo step when the root
+  feature or the RAW development has changed.
 
 ## Development Guidelines
 
@@ -326,7 +324,8 @@ func makeEditorScreen(fileURL: URL) throws -> EditorScreen {
 1. Create component in `Sources/BrightroomUI/`
 2. Accept a `Binding<ImageEditorDocument>` (or another `EditingDocument`);
    prepare the image for display through `PreviewSourceReader`, keyed by the
-   document's `SourceImage`, and start it with `.task { await loader.load() }`
+   document's `SourceImage`. In `.task(id: document.rawDevelopment)`, call
+   `await loader.load(rawDevelopment: document.rawDevelopment)`.
 3. Write each completed change to the binding's latest document once; leave
    `commit()` to the editor that owns the undo granularity
 4. Do not store edits in `PreviewSourceLoader`; it only prepares the preview

@@ -61,7 +61,8 @@ let package = Package(
     // BrightroomUI views, so it depends on the whole stack.
     .testTarget(
       name: "BrightroomEngineDocumentTests",
-      dependencies: ["BrightroomEngine", "BrightroomUI", "BrightroomParametric"]
+      dependencies: ["BrightroomEngine", "BrightroomUI", "BrightroomParametric"],
+      resources: [.copy("Fixtures/Bayer.dng")]
     ),
     // Canvas tests: `CanvasNavigation` and the canvas's shared render path
     // (iOS and macOS), and on macOS the AppKit canvas and its SwiftUI hosting.

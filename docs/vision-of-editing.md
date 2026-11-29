@@ -53,8 +53,10 @@ Renderer implementation may compile Features into Core Image operations or
 transforms, but the document model should expose them as Features.
 
 In Brightroom 6 an edit is a root feature: a static composition of Features.
-The source image stays outside it, and `EditingDocument` pairs the two with
-the edit's undo history. A root feature that crops, adjusts exposure inside a
+The source image stays outside it. BrightroomEngine prepares its oriented input
+before the first Feature. RAW development reads the original with the document's
+white balance and exposure compensation. A commit captures the development and
+the root feature together. A root feature that crops, adjusts exposure inside a
 mask, and crops again is:
 
 ```swift
@@ -99,8 +101,8 @@ each word has one meaning; new API and documentation follow this list.
 | Filter | A named, predefined look, applied as one effect. | `FilterFeature` |
 | Mask | A grayscale field that says where a local adjustment applies. It is a parameter, not a Feature. | `Mask`, `BrushMask` |
 | Local adjustment | Effects applied only where a mask allows. | `LocalAdjustmentFeature` |
-| Document | The source image, the root feature, and the root feature's undo history. The word means only this; a root feature is not a document. | `EditingDocument`, `ImageEditorDocument` |
-| Commit | Record the current root feature as an undo step. Only history commits. | `EditingDocument.commit()` |
+| Document | The source image, the root feature, its source development, and their undo history. The word means only this; a root feature is not a document. | `EditingDocument`, `ImageEditorDocument` |
+| Commit | Record the current edit as an undo step. Only history commits. | `EditingDocument.commit()` |
 | Editor | A complete UI that edits a document. | `ImageEditor` |
 | Canvas | The view that shows the evaluated result and lets tools edit one Feature. | `ImageEditorCanvas` |
 | Viewing point | What the canvas shows: the result of evaluating the Feature stack. | |
