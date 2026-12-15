@@ -65,6 +65,10 @@ final class EditingCanvasView: UIView, ViewportDisplayLinkOwner {
 
     var proposedCrop: CropGuideState?
 
+    /// The selection before a sequence of fixed-frame turns, before fitting
+    /// to a narrower image edge or rounding to the pixel grid.
+    var rotationOrigin: CropGuideState?
+
     var frame: CGRect = .zero
 
     /// Mirrors `InteractiveCropGuideView.interaction`, which owns the set.
@@ -621,7 +625,7 @@ final class EditingCanvasView: UIView, ViewportDisplayLinkOwner {
       var crop = CropGuideState(cropFeature: feature.crop, imageSize: source.imageSize)
       if let lock = state.lockedAspectRatio {
         // The lock describes the output, so it turns with the reloaded crop's
-        // output orientation, as it does in `setQuarterTurn(_:)`, unless the
+        // output orientation, as it does in `setQuarterTurn(_:policy:)`, unless the
         // reloaded output already has the lock as it is.
         let ratio = crop.aspectRatioLock(lock, replacingSideways: current.rotation.isSideways)
         if ratio != lock {
@@ -704,25 +708,36 @@ final class EditingCanvasView: UIView, ViewportDisplayLinkOwner {
     isStreamingStraightenAngle = false
   }
 
-  func setQuarterTurn(_ rotation: QuarterTurn) {
-    guard var crop = state.proposedCrop, crop.rotation != rotation else {
-      return
-    }
+  func setQuarterTurn(_ rotation: QuarterTurn, policy: ImageEditorCanvasProxy.RotationPolicy) {
+    guard let current = state.proposedCrop, current.rotation != rotation else { return }
 
-    let swapsDimensions = crop.updateRotation(to: rotation)
-    if swapsDimensions, let lockedAspectRatio = state.lockedAspectRatio?.swapped() {
-      state.lockedAspectRatio = lockedAspectRatio
-      guideView.setLockedAspectRatio(lockedAspectRatio)
+    switch policy {
+    case .preserveSelection:
+      var crop = current
+      let swapsDimensions = crop.updateRotation(to: rotation)
+      if swapsDimensions, let lockedAspectRatio = state.lockedAspectRatio?.swapped() {
+        state.lockedAspectRatio = lockedAspectRatio
+        guideView.setLockedAspectRatio(lockedAspectRatio)
+      }
+      setProposedCrop(crop, forcesLayout: true)
+
+    case .preserveOutputAspectRatio:
+      // Include any movement still waiting for the scroll view to settle.
+      finishStreamedStraightening()
+      finishPendingScrollAdjustment()
+      guard let settled = state.proposedCrop else { return }
+      let origin = state.rotationOrigin ?? settled
+      updateProposedCrop(origin.reframed(for: rotation), rotationOrigin: origin)
+      updateCropLayout(previousCrop: settled)
     }
-    setProposedCrop(crop, forcesLayout: true)
   }
 
   /// Turns the output a further quarter counterclockwise on screen.
-  func rotateCounterclockwise() {
+  func rotateCounterclockwise(policy: ImageEditorCanvasProxy.RotationPolicy) {
     guard let crop = state.proposedCrop else {
       return
     }
-    setQuarterTurn(crop.rotation.turnedCounterclockwise())
+    setQuarterTurn(crop.rotation.turnedCounterclockwise(), policy: policy)
   }
 
   func setStraightenAngle(
@@ -1144,7 +1159,7 @@ extension EditingCanvasView {
     animatesLayout: Bool = true
   ) {
     let previousCrop = previousCrop ?? state.proposedCrop
-    let hasChanges = updateProposedCrop(crop)
+    let hasChanges = updateProposedCrop(crop, rotationOrigin: nil)
 
     guard hasChanges || forcesLayout else {
       return
@@ -1158,11 +1173,12 @@ extension EditingCanvasView {
   }
 
   @discardableResult
-  private func updateProposedCrop(_ crop: CropGuideState) -> Bool {
+  private func updateProposedCrop(_ crop: CropGuideState, rotationOrigin: CropGuideState?) -> Bool {
     guard state.proposedCrop != crop else {
       return false
     }
 
+    state.rotationOrigin = rotationOrigin
     state.proposedCrop = crop
 
     emitCropGuide()
@@ -2011,7 +2027,7 @@ extension EditingCanvasView {
     crop.updateCropExtent(
       minimumSizedRect
     )
-    updateProposedCrop(crop)
+    updateProposedCrop(crop, rotationOrigin: nil)
     return crop
   }
 
@@ -2149,7 +2165,7 @@ extension EditingCanvasView {
       let recordedCrop,
       baselineCrop.isPixelEquivalent(to: recordedCrop)
     {
-      restoredBaselineCrop = updateProposedCrop(baselineCrop)
+      restoredBaselineCrop = updateProposedCrop(baselineCrop, rotationOrigin: nil)
     }
 
     debugLogScrollViewAdjustment("settle-end")

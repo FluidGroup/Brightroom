@@ -102,7 +102,7 @@ struct QuarterTurnCropTests {
     editor.setCropGuideHandler { pendingCrop = $0.pendingCrop }
 
     for rotation in [QuarterTurn.counterclockwise90, .counterclockwise180, .counterclockwise270, .zero] {
-      editor.rotateCounterclockwise()
+      editor.rotateCounterclockwise(policy: .preserveSelection)
       editor.layoutIfNeeded()
       let crop = try #require(editor.proposedCrop)
       let expectedExtent = CGRect(origin: .zero, size: size)
@@ -236,7 +236,7 @@ struct QuarterTurnCropTests {
     let owner = DocumentOwner(ImageEditorFeature(imageSize: size))
 
     let (editor, window) = try openCanvasView(on: previewSource, owner: owner)
-    editor.rotateCounterclockwise()
+    editor.rotateCounterclockwise(policy: .preserveSelection)
     editor.layoutIfNeeded()
     editor.setStraightenAngle(.degrees(straightenDegrees))
     editor.layoutIfNeeded()
@@ -324,7 +324,7 @@ struct QuarterTurnCropTests {
     #expect(selected.cropExtent == sourceRect)
 
     for rotation in [QuarterTurn.counterclockwise90, .counterclockwise180, .counterclockwise270, .zero] {
-      editor.rotateCounterclockwise()
+      editor.rotateCounterclockwise(policy: .preserveSelection)
       editor.layoutIfNeeded()
       let guide = try #require(latest)
       let rotated = try #require(editor.proposedCrop)
