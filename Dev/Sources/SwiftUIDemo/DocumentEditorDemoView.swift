@@ -44,7 +44,7 @@ struct DocumentEditorDemoView: View {
           Task { await open(Self.loadBundledImage, initialCrop: .fullImage) }
         }
         Button("Bundled photo, square face crop") {
-          Task { await open(Self.loadBundledImage, initialCrop: .faceDetection(aspectRatio: .square)) }
+          Task { await open(Self.loadBundledImage, initialCrop: FaceFraming.automatic(aspectRatio: .square)) }
         }
         PhotosPicker("Pick a photo", selection: $pickerItem, matching: .images)
         if let loadingMessage {

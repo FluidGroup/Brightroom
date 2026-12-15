@@ -14,7 +14,23 @@ enum ExampleImageLoading {
 
   static func load(asset: PHAsset) async throws -> ImageEditorDocument {
     let image = try await SourceImage(asset: asset)
-    return await EditingDocument(source: image, initialCrop: .faceDetection(aspectRatio: .square))
+    return await EditingDocument(source: image, initialCrop: FaceFraming.automatic(aspectRatio: .square))
+  }
+
+  /// Detect once before presenting a picker. Each box is normalized to the
+  /// oriented preview, so it remains valid at the source's full resolution.
+  @concurrent
+  static func faceCandidates(for source: SourceImage) async -> [CGRect] {
+    await FaceFraming.detectFaces(in: source.makeCIImage(maxPixelSize: 1600))
+  }
+
+  /// Open the selected portrait as the document's starting state.
+  static func portrait(source: SourceImage, selectedFace: CGRect?) async -> ImageEditorDocument {
+    let ratio = AspectRatio(width: 4, height: 5)
+    let policy = InitialCrop(framingAspectRatio: ratio) { input in
+      FaceFraming.crop(for: selectedFace, in: input.imageSize, aspectRatio: ratio)
+    }
+    return await ImageEditorDocument(source: source, initialCrop: policy)
   }
 
   static func load(remote url: URL) async throws -> ImageEditorDocument {

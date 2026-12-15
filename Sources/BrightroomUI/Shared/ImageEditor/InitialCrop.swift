@@ -33,7 +33,7 @@ import BrightroomParametric
 /// `ImageEditorDocument(source:initialCrop:history:)`, and never for a
 /// document rebuilt from saved values. The document pixel-aligns the crop it
 /// decides with `CropFeature.pixelAligned(imageSize:)`. A policy with a
-/// ratio (`aspectRatio(_:)`, `faceDetection(paddingBias:aspectRatio:)`) gets
+/// ratio (`aspectRatio(_:)` or `init(framingAspectRatio:_:)`) gets
 /// exactly that ratio in whole pixels instead when its lowest terms are both
 /// at most 32 (1:1, 4:5, 16:9, …): the largest whole multiple of the terms
 /// that fits the framing's whole-pixel size, centered on it within half a
@@ -42,7 +42,7 @@ import BrightroomParametric
 /// minimum crop size: a crop whose shorter output side is under 128 pixels
 /// (or under the image's shorter side, when the image is smaller) grows
 /// about its center to that size, keeping its aspect ratio (the policy's
-/// ratio, or the crop's own for a custom policy) and staying inside the
+/// ratio, or the crop's own when no ratio is supplied) and staying inside the
 /// image. A small face, for example, is framed with more of its
 /// surroundings. A crop the image cannot hold at that size and ratio stays
 /// as large as the image allows. Any crop size is still a valid
@@ -124,13 +124,32 @@ public struct InitialCrop: Sendable {
   ///
   /// `decide` runs off the main actor, on Swift concurrency's shared
   /// executor: move blocking work (such as a synchronous Vision request) to
-  /// a queue of its own, as `faceDetection` does. Return a crop in
+  /// a queue of its own. Return a crop in
   /// `input.imageSize`; the document snaps it to whole pixels inside the
   /// image and enlarges a crop below the editor's minimum size, keeping its
   /// ratio (see `InitialCrop`). To unit-test `decide`, keep it in a
   /// property of its own and call it with an `Input` you create.
   public init(_ decide: @escaping @Sendable (_ input: Input) async -> CropFeature) {
-    self.init(policy: .decide(decide))
+    self.init(framingAspectRatio: nil, decide)
+  }
+
+  /// Decides the initial framing and preserves its output ratio during pixel
+  /// alignment and enlargement to the editor's minimum size.
+  ///
+  /// Return a continuous selection that already frames the subject at the
+  /// requested ratio. The document handles rounding. To keep the ratio locked
+  /// while editing, set the editor's aspect ratio policy separately.
+  ///
+  /// - Parameters:
+  ///   - framingAspectRatio: The output ratio after any quarter turn, or
+  ///     `nil` to use the crop's own ratio as in `init(_:)`.
+  ///   - decide: An asynchronous decision in the oriented image's pixel
+  ///     coordinates. It runs once, off the main actor, for a new document.
+  public init(
+    framingAspectRatio: AspectRatio?,
+    _ decide: @escaping @Sendable (_ input: Input) async -> CropFeature
+  ) {
+    self.init(policy: .decide(decide), framingAspectRatio: framingAspectRatio)
   }
 
   /// The whole image.
@@ -165,11 +184,12 @@ public struct InitialCrop: Sendable {
   /// `aspectRatio` exactly when its lowest terms are both at most 32 (see
   /// `InitialCrop`). The editor does not lock the ratio; pass
   /// `ImageEditor.Options.aspectRatioPolicy` for that.
+  @available(*, deprecated, message: "Use InitialCrop(framingAspectRatio:_:) with face detection in your app.")
   public static func faceDetection(
     paddingBias: CGFloat = 1.3,
     aspectRatio: AspectRatio? = nil
   ) -> InitialCrop {
-    InitialCrop(policy: .decide { input in
+    InitialCrop(framingAspectRatio: aspectRatio) { input in
 
       // The document aligns the crop, to exactly `aspectRatio` when one is
       // given, so the framing stays continuous here.
@@ -200,7 +220,7 @@ public struct InitialCrop: Sendable {
           aspectRatio: aspectRatio
         )
       )
-    }, framingAspectRatio: aspectRatio)
+    }
   }
 
   /// Serializes face detection off Swift concurrency's shared executor.

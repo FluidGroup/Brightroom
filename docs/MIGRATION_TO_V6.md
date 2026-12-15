@@ -1428,11 +1428,11 @@ undo does not return to the full-image crop.
   image's size, with a zero origin), `imageSize` (the oriented pixel size),
   and `crop` (the whole image). The closure runs off the main actor, so the
   state it captures must be `Sendable`; move blocking work to your own
-  queue, as `faceDetection` does. To unit-test the closure, call it with an
+  queue. To unit-test the closure, call it with an
   `InitialCrop.Input(image:imageSize:crop:)` you create.
 - The document snaps the returned crop to whole pixels inside the image with
   `CropFeature.pixelAligned(imageSize:)`. A policy with a ratio
-  (`.aspectRatio(_:)`, `faceDetection(aspectRatio:)`) gets exactly that ratio
+  (`.aspectRatio(_:)` or `InitialCrop(framingAspectRatio:_:)`) gets exactly that ratio
   in whole pixels when its lowest terms are both at most 32, as a crop under
   ImageEditor's locked ratio is written: 4:5 of a 4032 × 3024 photo is
   2416 × 3020. Snapping each edge gives 2418 × 3024, slightly off the ratio,
@@ -1446,7 +1446,8 @@ undo does not return to the full-image crop.
   square image) stays as it is. 5.1.1 kept such crops as they were, so a
   small face could start as a 105 × 104 crop that the editor's zoom could
   not show.
-- `.faceDetection(paddingBias:aspectRatio:)` takes an `AspectRatio`.
+- `InitialCrop.faceDetection(paddingBias:aspectRatio:)` is deprecated.
+  Move detection into your app as shown in [Custom initial crops](custom-initial-crop.md).
   `.fullImage` keeps the whole image, and `.aspectRatio(_:)` starts from the
   largest centered crop of a ratio. None of them locks the ratio in the
   editor; use `ImageEditor.Options.aspectRatioPolicy` for that.
@@ -1469,10 +1470,11 @@ import BrightroomEngine
 import BrightroomParametric
 import BrightroomUI
 
+// FaceFraming is the app-side Vision example linked above.
 func makeFramedDocument(for source: SourceImage) async -> ImageEditorDocument {
   await ImageEditorDocument(
     source: source,
-    initialCrop: .faceDetection(aspectRatio: .square)
+    initialCrop: FaceFraming.automatic(aspectRatio: .square)
   )
 }
 
@@ -1528,7 +1530,7 @@ relying on the compiler to find them.
 
 - Aspect ratios describe the final output:
   `CropFeature.fitted(to:imageSize:)`, the canvas's `lockedAspectRatio(_:)`,
-  and `InitialCrop.faceDetection(aspectRatio:)`. A locked ratio turns with
+  and `InitialCrop(framingAspectRatio:_:)`. A locked ratio turns with
   the output without refitting the selection.
 - Crops keep the requested canvas at every rotation; parts outside the input
   are transparent. Quarter turns no longer trim a row or column to even out
@@ -1601,7 +1603,7 @@ the other compiled and selected the wrong area.
 | `adjustmentAngle` | `CropFeature.straightenRadians`; `Angle(radians:)` converts it |
 | `updateCropExtent(toFitAspectRatio:)`, `updateCropExtentIfNeeded(toFitAspectRatio:)` | `CropFeature.fitted(to:imageSize:)` |
 | `updateCropExtent(_:)` | `CropFeature(topLeftRect:imageSize:quarterTurn:straightenRadians:)` |
-| `updateCropExtent(toFitBoundingBox:respectingApectRatio:)` | `InitialCrop.faceDetection(paddingBias:aspectRatio:)`, or your own rectangle fitted to the ratio and aligned in the order the `fittingRect` row of [Crop Conversions](#crop-conversions) gives |
+| `updateCropExtent(toFitBoundingBox:respectingApectRatio:)` | [Custom initial crops](custom-initial-crop.md), or your own rectangle fitted to the ratio and aligned in the order the `fittingRect` row of [Crop Conversions](#crop-conversions) gives |
 | `makeInitial()` | `CropFeature(rect: CGRect(origin: .zero, size: imageSize))` |
 | `isRenderingEquivalent(to:)` | `CropFeature.isPixelEquivalent(to:imageSize:)` |
 | `id` | None ([Removed Identity and Flags](#removed-identity-and-flags)) |
@@ -1850,7 +1852,7 @@ for.
 | `CropGeometry.cropRect(toFitAspectRatio:in:)` | `CropFeature.fitted(to:imageSize:)` (the ratio describes the output) |
 | `CropGeometry.fittingRect(rect:in:respectingAspectRatio:)`, `fittingRect(rect:in:straightenRadians:respectingAspectRatio:)` | `CropFeature.pixelAligned(imageSize:)`, which clips the selection (or fits its straightened footprint) to the image. To keep a ratio, fit it the way 5.1.1 did before aligning: without straightening, intersect your rectangle with the image (`rect.intersection(CGRect(origin: .zero, size: imageSize))`) and then fit the ratio into the result with `AspectRatio.rectThatFits(in:)`; with straightening, fit the ratio into your rectangle. Fitting the ratio first and letting `pixelAligned` clip a rectangle that extends past the image loses the ratio. |
 | `CropGeometry.rect(_:turnedBy:)` | None. For a sideways turn, exchange the width and height about the same center. |
-| `CropGeometry.cropRect(toFitBoundingBox:within:in:respectingAspectRatio:)` | `InitialCrop.faceDetection(paddingBias:aspectRatio:)`, or your own rectangle fitted to the ratio and aligned in the order the `fittingRect` row gives |
+| `CropGeometry.cropRect(toFitBoundingBox:within:in:respectingAspectRatio:)` | [Custom initial crops](custom-initial-crop.md), or your own rectangle fitted to the ratio and aligned in the order the `fittingRect` row gives |
 
 ### Image Decoding
 
