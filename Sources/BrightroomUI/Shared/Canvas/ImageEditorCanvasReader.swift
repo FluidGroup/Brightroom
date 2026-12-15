@@ -19,6 +19,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 // THE SOFTWARE.
 
+import BrightroomParametric
 import SwiftUI
 
 /// A view that gives its content a proxy for commands to the
@@ -95,12 +96,43 @@ public struct ImageEditorCanvasProxy {
     #endif
   }
 
-  /// Turns the output a further quarter counterclockwise on screen, turning
-  /// a locked aspect ratio with it. The document is not written; apply the
-  /// pending crop to write it.
+  /// What the crop guide preserves when the output turns.
+  public enum RotationPolicy: Equatable, Sendable {
+
+    /// Keep the selected image region and turn the frame and its lock with it.
+    case preserveSelection
+
+    /// Keep the output proportions and reframe the image inside the guide.
+    case preserveOutputAspectRatio
+  }
+
+  /// Sets the absolute orientation of the pending crop without writing the document.
+  ///
+  /// With `preserveOutputAspectRatio`, the guide keeps its current proportions
+  /// even when unlocked. The selection moves or shrinks only as needed to fit
+  /// the image. Successive turns use the same starting selection until another
+  /// edit changes the crop, so a full turn restores the original framing.
+  ///
+  /// Call `applyPendingCrop()` to write the result to the document.
+  public func setQuarterTurn(_ rotation: QuarterTurn, policy: RotationPolicy) {
+    #if os(iOS)
+    registry.canvasView?.setQuarterTurn(rotation, policy: policy)
+    #endif
+  }
+
+  /// Turns the pending crop and its frame a quarter turn counterclockwise.
   public func rotateCounterclockwise() {
     #if os(iOS)
-    registry.canvasView?.rotateCounterclockwise()
+    registry.canvasView?.rotateCounterclockwise(policy: .preserveSelection)
+    #endif
+  }
+
+  /// Turns the image a quarter turn counterclockwise within the current frame.
+  ///
+  /// As with `rotateCounterclockwise()`, apply the pending crop to write it.
+  public func rotateImageCounterclockwise() {
+    #if os(iOS)
+    registry.canvasView?.rotateCounterclockwise(policy: .preserveOutputAspectRatio)
     #endif
   }
 

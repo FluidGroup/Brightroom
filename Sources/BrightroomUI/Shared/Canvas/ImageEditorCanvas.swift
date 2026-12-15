@@ -376,8 +376,8 @@ public struct ImageEditorCanvas: View {
   /// becomes the largest crop of the ratio inside it. Crops the guide
   /// records or fits under the lock have exactly the ratio in whole pixels
   /// when its lowest terms are both at most 32 (see `CropGuide.pendingCrop`).
-  /// The canvas changes the lock itself: a reset unlocks it, and turning the
-  /// output sideways turns the ratio. Passing the same
+  /// A reset unlocks the guide. `rotateCounterclockwise()` turns the ratio
+  /// with the output; `rotateImageCounterclockwise()` keeps it. Passing the same
   /// value again does not restore it; follow the lock through
   /// `onCropGuideChange(_:)` (`lockedAspectRatio`) instead.
   @available(macOS, unavailable, message: "The macOS canvas does not edit the crop yet.")
