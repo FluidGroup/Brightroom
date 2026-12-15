@@ -1312,9 +1312,13 @@ replacement on `ImageEditorCanvas`
   you pass a different value. To lock again after a reset, pass `nil` and
   then the ratio, or mirror `CropGuide.lockedAspectRatio` into your state
   so the ratio you pass changes.
-- `rotation(_:)` is removed. Turn the output with the proxy's
-  `rotateCounterclockwise()` (below) and read the turn from
-  `CropGuide.pendingCrop.quarterTurn`.
+- `rotation(_:)` is removed. Use the proxy's `setQuarterTurn(_:policy:)`
+  for an absolute orientation and read `CropGuide.pendingCrop?.quarterTurn`.
+  For a relative turn, `rotateCounterclockwise()` preserves the selection
+  and rotates the frame (`.preserveSelection`). To turn the image within a
+  portrait or landscape frame, use `rotateImageCounterclockwise()`
+  (`.preserveOutputAspectRatio`). Neither command writes the document until
+  you apply the pending crop.
 - `ResetAction`, `RotateAction`, and `ApplyAction`, with
   `registerResetAction(_:)`, `registerRotateAction(_:)`, and
   `registerApplyAction(_:)`, are replaced by `ImageEditorCanvasReader`,

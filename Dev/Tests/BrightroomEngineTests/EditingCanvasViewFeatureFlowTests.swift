@@ -376,7 +376,7 @@ struct EditingCanvasViewFeatureFlowTests {
 
     harness.canvasView.setLockedAspectRatio(landscape)
     harness.canvasView.applyPendingCrop()
-    harness.canvasView.rotateCounterclockwise()
+    harness.canvasView.rotateCounterclockwise(policy: .preserveSelection)
     harness.canvasView.applyPendingCrop()
     let turned = try #require(harness.emitted.last)
     #expect(turned.crop.quarterTurn.isSideways)
