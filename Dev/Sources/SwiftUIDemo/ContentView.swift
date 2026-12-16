@@ -58,11 +58,11 @@ struct ContentView: View {
   // initial crop policy decides the crop on the first open only.
   @State private var faceStore = DemoDocumentStore(
     image: Mocks.makeSourceImage(image: Asset.horizontalRect.image),
-    initialCrop: .faceDetection(aspectRatio: .square)
+    initialCrop: FaceFraming.automatic(aspectRatio: .square)
   )
   @State private var faceFixedSquareStore = DemoDocumentStore(
     image: Mocks.makeSourceImage(image: Asset.horizontalRect.image),
-    initialCrop: .faceDetection(aspectRatio: .square)
+    initialCrop: FaceFraming.automatic(aspectRatio: .square)
   )
   @State private var squareInitialCropStore = DemoDocumentStore(
     image: SourceImage(image: Asset.l1000316.image),
