@@ -98,6 +98,7 @@ public struct ImageEditorCanvas: View {
   private let contentInsets: EdgeInsets?
   private var editingTarget: ImageEditorCanvas.Target? = .crop
   private var brush: Brush = .init(diameter: .viewportPoints(30))
+  private var imageCouldNotBeLoadedMessage: String = "The image could not be loaded"
 
   /// Creates a crop canvas that edits `document`, with custom overlays.
   ///
@@ -207,7 +208,8 @@ public struct ImageEditorCanvas: View {
   init(
     document: Binding<ImageEditorDocument>,
     displayedFeature: ImageEditorFeature?,
-    previewSourceLoader: PreviewSourceLoader
+    previewSourceLoader: PreviewSourceLoader,
+    imageCouldNotBeLoadedMessage: String = "The image could not be loaded"
   ) {
     self.cropInsideOverlay = nil
     self.cropOutsideOverlay = nil
@@ -216,6 +218,7 @@ public struct ImageEditorCanvas: View {
     self.previewSourceLoader = previewSourceLoader
     self.areAnimationsEnabled = true
     self.contentInsets = nil
+    self.imageCouldNotBeLoadedMessage = imageCouldNotBeLoadedMessage
   }
 
   public var body: some View {
@@ -276,7 +279,7 @@ public struct ImageEditorCanvas: View {
       case .failed:
         // Nothing to edit; the host's own controls stay the way out.
         ContentUnavailableView(
-          "The image could not be loaded",
+          imageCouldNotBeLoadedMessage,
           systemImage: "exclamationmark.triangle"
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)

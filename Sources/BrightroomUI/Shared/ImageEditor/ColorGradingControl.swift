@@ -8,6 +8,7 @@ import SwiftUI
 struct ColorGradingControl: View {
 
   let grading: ColorGradingFeature
+  let localizedStrings: ImageEditor.LocalizedStrings
   let onChange: (ColorGradingFeature) -> Void
   let onEnd: (ColorGradingFeature) -> Void
 
@@ -19,7 +20,7 @@ struct ColorGradingControl: View {
   var body: some View {
     ScrollView {
       VStack(spacing: 8) {
-        Picker("Tonal range", selection: $selection) {
+        Picker(localizedStrings.tonalRange, selection: $selection) {
           ForEach(ColorGradingFeature.Range.allCases) { range in
             Text(range.rawValue.capitalized).tag(range)
           }
@@ -31,27 +32,27 @@ struct ColorGradingControl: View {
           wheel
             .frame(width: 112, height: 112)
           VStack(spacing: 4) {
-            correctionSlider("Hue", axis: \.hue, range: 0...360)
-            correctionSlider("Saturation", axis: \.saturation, range: 0...100)
-            correctionSlider("Luminance", axis: \.luminance, range: -100...100)
+            correctionSlider(localizedStrings.hue, identifierKey: "hue", axis: \.hue, range: 0...360)
+            correctionSlider(localizedStrings.gradingSaturation, identifierKey: "saturation", axis: \.saturation, range: 0...100)
+            correctionSlider(localizedStrings.luminance, identifierKey: "luminance", axis: \.luminance, range: -100...100)
           }
         }
         .padding(.vertical, 4)
 
         if selection != .global {
-          gradingSlider("Blending", axis: \.blending, range: 0...100)
-          gradingSlider("Balance", axis: \.balance, range: -100...100)
+          gradingSlider(localizedStrings.blending, identifierKey: "blending", axis: \.blending, range: 0...100)
+          gradingSlider(localizedStrings.balance, identifierKey: "balance", axis: \.balance, range: -100...100)
         }
 
         HStack {
-          Button("Reset range") {
+          Button(localizedStrings.resetRange) {
             var next = grading
             next[selection] = .init()
             onEnd(next)
           }
           .disabled(grading[selection] == .init())
           Spacer()
-          Button("Reset grading") { onEnd(.init()) }
+          Button(localizedStrings.resetGrading) { onEnd(.init()) }
             .disabled(grading == .init())
         }
         .font(.caption)
@@ -111,10 +112,11 @@ struct ColorGradingControl: View {
 
   private func correctionSlider(
     _ title: String,
+    identifierKey: String,
     axis: WritableKeyPath<ColorGradingFeature.Correction, Double>,
     range: ClosedRange<Double>
   ) -> some View {
-    valueSlider(title, value: grading[selection][keyPath: axis], range: range) { value in
+    valueSlider(title, identifierKey: identifierKey, value: grading[selection][keyPath: axis], range: range) { value in
       var next = grading
       next[selection][keyPath: axis] = value
       pendingSliderValue = next
@@ -124,10 +126,11 @@ struct ColorGradingControl: View {
 
   private func gradingSlider(
     _ title: String,
+    identifierKey: String,
     axis: WritableKeyPath<ColorGradingFeature, Double>,
     range: ClosedRange<Double>
   ) -> some View {
-    valueSlider(title, value: grading[keyPath: axis], range: range) { value in
+    valueSlider(title, identifierKey: identifierKey, value: grading[keyPath: axis], range: range) { value in
       var next = grading
       next[keyPath: axis] = value
       pendingSliderValue = next
@@ -136,7 +139,7 @@ struct ColorGradingControl: View {
   }
 
   private func valueSlider(
-    _ title: String, value: Double, range: ClosedRange<Double>, set: @escaping (Double) -> Void
+    _ title: String, identifierKey: String, value: Double, range: ClosedRange<Double>, set: @escaping (Double) -> Void
   ) -> some View {
     HStack(spacing: 8) {
       Text(title).frame(width: 64, alignment: .leading)
@@ -148,7 +151,7 @@ struct ColorGradingControl: View {
       }
       .accessibilityLabel(title)
       .accessibilityValue("\(Int(value.rounded()))")
-      .accessibilityIdentifier("image-editor.grading.\(title.lowercased())")
+      .accessibilityIdentifier("image-editor.grading.\(identifierKey)")
       Text(value, format: .number.precision(.fractionLength(0)))
         .monospacedDigit()
         .frame(width: 28, alignment: .trailing)
