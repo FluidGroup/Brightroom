@@ -46,7 +46,7 @@ struct PreviewSourceLoaderTests {
     let source = try makeSourceImage()
     let expected = PreviewSource(source: source, thumbnail: CIImage.empty(), image: CIImage.empty())
     let gate = Gate()
-    let loader = PreviewSourceLoader(source: source) { _ in
+    let loader = PreviewSourceLoader(source: source) { _, _ in
       await gate.wait()
       return expected
     }
@@ -69,7 +69,7 @@ struct PreviewSourceLoaderTests {
     let source = try makeSourceImage()
     let expected = PreviewSource(source: source, thumbnail: CIImage.empty(), image: CIImage.empty())
     let started = OSAllocatedUnfairLock(initialState: false)
-    let loader = PreviewSourceLoader(source: source) { _ in
+    let loader = PreviewSourceLoader(source: source) { _, _ in
       started.withLock { $0 = true }
       return expected
     }
@@ -89,7 +89,7 @@ struct PreviewSourceLoaderTests {
     let source = try makeSourceImage()
     let counter = Counter()
     let gate = Gate()
-    let loader = PreviewSourceLoader(source: source) { source in
+    let loader = PreviewSourceLoader(source: source) { source, _ in
       await counter.increment()
       await gate.wait()
       return await PreviewSource.make(from: source)
@@ -113,7 +113,7 @@ struct PreviewSourceLoaderTests {
 
   @Test func `A failed preparation publishes failed and is not retried`() async throws {
     let counter = Counter()
-    let loader = PreviewSourceLoader(source: try makeSourceImage()) { _ in
+    let loader = PreviewSourceLoader(source: try makeSourceImage()) { _, _ in
       await counter.increment()
       return nil
     }
@@ -131,7 +131,7 @@ struct PreviewSourceLoaderTests {
     let source = try makeSourceImage()
     let expected = PreviewSource(source: source, thumbnail: CIImage.empty(), image: CIImage.empty())
     let gate = Gate()
-    let loader = PreviewSourceLoader(source: source) { _ in
+    let loader = PreviewSourceLoader(source: source) { _, _ in
       await gate.wait()
       // The preparation runs in its own task: a caller's cancellation does
       // not reach it.
@@ -152,6 +152,47 @@ struct PreviewSourceLoaderTests {
     #expect(loader.phase == .loaded(expected))
     await reappeared.value
     #expect(loader.phase == .loaded(expected))
+  }
+
+  @Test func `Only the latest development is published and changing the size prepares new pixels`() async throws {
+    let source = try SourceImage(contentsOf: _url(forResource: "AppleRAW_1", ofType: "DNG"))
+    let original = PreviewSource(source: source, thumbnail: .empty(), image: .empty())
+    let replacement = PreviewSource(source: source, thumbnail: .empty(), image: .empty())
+    let staleStarted = Gate(), releaseStale = Gate()
+    let latestStarted = Gate(), releaseLatest = Gate()
+    let calls = Counter()
+    let loader = PreviewSourceLoader(source: source) { _, request in
+      await calls.increment()
+      if request.rawDevelopment?.exposureEV == 1 {
+        await staleStarted.open()
+        await releaseStale.wait()
+        return nil
+      }
+      if request.rawDevelopment?.exposureEV == 2 {
+        await latestStarted.open()
+        await releaseLatest.wait()
+        return replacement
+      }
+      return original
+    }
+    await loader.load(rawDevelopment: .init())
+    let stale = Task { await loader.load(rawDevelopment: .init(exposureEV: 1)) }
+    await staleStarted.wait()
+    #expect(loader.previewSource == original)
+    let inspect = Task {
+      await releaseStale.open()
+      await latestStarted.wait()
+      #expect(loader.phase == .loaded(original))
+      await releaseLatest.open()
+    }
+    await loader.load(rawDevelopment: .init(exposureEV: 2))
+    await inspect.value
+    await stale.value
+    #expect(loader.previewSource == replacement)
+    await loader.load(rawDevelopment: .init(exposureEV: 2))
+    #expect(await calls.value == 3)
+    await loader.load(.init(rawDevelopment: .init(exposureEV: 2), previewShortSideLength: 320))
+    #expect(await calls.value == 4)
   }
 
   @Test func `A document renders over its preview's source image`() async throws {

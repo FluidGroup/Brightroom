@@ -48,7 +48,7 @@ final class EditingCanvasView: NSView, ViewportDisplayLinkOwner {
   /// of the zoom factor.
   private static let lineZoomRate: CGFloat = 0.1
 
-  let source: EditingCanvasSource
+  private(set) var source: EditingCanvasSource
 
   private(set) var feature: ImageEditorFeature
 
@@ -111,6 +111,14 @@ final class EditingCanvasView: NSView, ViewportDisplayLinkOwner {
   }
 
   // MARK: - Inputs
+
+  func setSource(_ source: EditingCanvasSource) {
+    guard source.editingSourceImage !== self.source.editingSourceImage else { return }
+    self.source = source
+    updateContent()
+    drawFrame()
+    requestFrames()
+  }
 
   /// Shows `feature`. The zoom and pan are kept unless the crop output
   /// changes size, which shows the new output fitted.

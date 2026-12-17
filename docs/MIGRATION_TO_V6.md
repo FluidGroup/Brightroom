@@ -840,7 +840,7 @@ renders or prepares the image.
 | `ImageProvider(image:)` | `SourceImage(image:)` |
 | `ImageProvider(data:)` | `SourceImage(data:)` |
 | `ImageProvider(fileURL:)` | `SourceImage(contentsOf:)` |
-| `ImageProvider(rawData:)`, `ImageProvider(rawDataURL:)` | `SourceImage(rawData:)`, `SourceImage(rawContentsOf:)`. They develop the RAW image when called, so call them off the main actor. |
+| `ImageProvider(rawData:)`, `ImageProvider(rawDataURL:)` | `SourceImage(rawData:)`, `SourceImage(rawContentsOf:)`. They retain the original for non-destructive development. The regular data and file initializers also recognize supported RAW images. |
 | `ImageProvider(asset:)` | `try await SourceImage(asset:)` |
 | `ImageProvider(editableRemoteURL:)`, `ImageProvider(editableRemoteURLRequest:)` | Download the data yourself, then `SourceImage(data:)` |
 | `ImageProvider(contentEditingInput:)` | `SourceImage(contentsOf:)` with the input's `fullSizeImageURL` |

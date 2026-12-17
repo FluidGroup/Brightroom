@@ -227,8 +227,8 @@ struct ImageEditorContent: View {
           )
         }
         .foregroundStyle(.white)
-        .task {
-          await previewSourceLoader.load()
+        .task(id: document.rawDevelopment) { [development = document.rawDevelopment] in
+          await previewSourceLoader.load(rawDevelopment: development)
         }
         .onChange(of: isAspectRatioControlAvailable) { _, isAvailable in
           if isAvailable == false {

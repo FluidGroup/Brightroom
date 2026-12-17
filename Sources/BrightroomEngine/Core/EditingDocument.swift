@@ -24,130 +24,141 @@ import QuartzCore
 
 import BrightroomParametric
 
-/// An edit of one image: the source image, the feature authored over it, and
-/// the undo history of that feature.
-///
-/// The source image is fixed for the document's lifetime, so an edit never
-/// travels without the image its coordinates belong to. `feature` is authored
-/// in the source image's oriented pixel coordinates (`source.pixelSize`).
-///
-/// History is commit style. Changing `feature` records nothing; `commit()`
-/// records the current feature as an undo step when it changed. The editing
-/// UI decides when to commit, for example when leaving a tool.
-///
-/// Documents are values: copies are independent, and two documents are equal
-/// when they have the same source image (the same load), feature, and
-/// history.
+/// A value containing the fixed source, its current edit and its commit-style history.
+/// The root feature is authored in the oriented pixel coordinates of `source.pixelSize`.
+/// Copies are independent. Only `commit()` records an edit in the undo history.
 public struct EditingDocument<Content: Feature & Equatable>: Equatable, Sendable {
 
-  /// The source image `feature` is authored over.
+  /// The original this document edits, fixed for its lifetime.
   public let source: SourceImage
 
-  /// The current feature: what renders and what editors show.
-  public var feature: Content
+  /// The feature and RAW settings to evaluate together.
+  public private(set) var snapshot: Snapshot
 
-  /// The committed undo and redo steps.
-  ///
-  /// Replace it to restore a saved history, or remove its steps to drop it.
-  /// The document itself does not depend on it: a document with an empty
-  /// history renders the same.
-  public var history: History
+  /// The current root feature, applied to the developed input.
+  public var feature: Content {
+    get { snapshot.feature }
+    set { snapshot.feature = newValue }
+  }
 
-  /// The feature as of the latest commit.
-  private var committedFeature: Content
+  /// The current development for a RAW source, or nil for a bitmap.
+  public var rawDevelopment: RAWDevelopment? { snapshot.rawDevelopment }
 
-  /// Creates a document with `feature` as its committed state.
-  ///
-  /// - Parameters:
-  ///   - source: The source image `feature` is authored over.
-  ///   - feature: The feature, in `source`'s oriented pixel coordinates.
-  ///   - history: The undo and redo steps, for example restored by the host.
-  ///     Empty by default.
+  /// Changes the current development after validating both settings. Commit
+  /// when this change should become an undo step.
+  public mutating func setRAWDevelopment(_ development: RAWDevelopment) throws {
+    guard rawDevelopment != nil else { throw RAWDevelopment.ValidationError.requiresRAWSource }
+    try development.validate()
+    snapshot.rawDevelopment = development
+  }
+
+  /// Replacing a legacy, feature-only history on a RAW uses as-shot development.
+  public var history: History {
+    get { storedHistory }
+    set { storedHistory = newValue.adapted(to: source) }
+  }
+
+  private var storedHistory: History
+  private var committed: Snapshot
+
+  /// Starts with the supplied feature and the shooting settings as its committed state.
   public init(source: SourceImage, feature: Content, history: History = History()) {
     self.source = source
-    self.feature = feature
-    self.history = history
-    self.committedFeature = feature
+    self.snapshot = Snapshot(feature: feature).adapted(to: source)
+    self.committed = snapshot
+    self.storedHistory = history.adapted(to: source)
   }
 
-  /// Whether `feature` changed since the latest commit.
-  public var hasUncommittedChanges: Bool {
-    feature != committedFeature
-  }
-
-  /// Whether `undo()` changes the feature.
-  public var canUndo: Bool {
-    hasUncommittedChanges || history.undoStack.isEmpty == false
-  }
-
-  /// Whether `redo()` changes the feature.
-  ///
-  /// Uncommitted changes start a new branch, so redo is unavailable until
-  /// they are committed away or discarded.
-  public var canRedo: Bool {
-    hasUncommittedChanges == false && history.redoStack.isEmpty == false
-  }
-
-  /// Records the current feature as an undo step when it changed since the
-  /// latest commit, and clears the redo steps.
-  public mutating func commit() {
-    guard hasUncommittedChanges else {
-      return
+  /// Restores a complete edit as the committed state, including its development.
+  public init(source: SourceImage, snapshot: Snapshot, history: History = History()) throws {
+    if case .bitmap = source.kind,
+      snapshot.rawDevelopment != nil || history.undoSnapshots.contains(where: { $0.rawDevelopment != nil })
+        || history.redoSnapshots.contains(where: { $0.rawDevelopment != nil })
+    {
+      throw RAWDevelopment.ValidationError.requiresRAWSource
     }
-    history.push(committedFeature)
-    committedFeature = feature
+    self.source = source
+    self.snapshot = snapshot.adapted(to: source)
+    self.committed = self.snapshot
+    self.storedHistory = history.adapted(to: source)
   }
 
-  /// Returns to the previous state.
-  ///
-  /// With uncommitted changes, the previous state is the latest commit: the
-  /// changes become the only redo step (they started a new branch, so the
-  /// earlier redo steps are gone) and the undo steps are untouched.
-  /// Otherwise the previous state is the latest undo step. Either way
-  /// `redo()` brings the current feature back.
+  /// Whether either the feature or its input development changed since the last commit.
+  public var hasUncommittedChanges: Bool { snapshot != committed }
+
+  public var canUndo: Bool { hasUncommittedChanges || !storedHistory.undoSnapshots.isEmpty }
+
+  public var canRedo: Bool { !hasUncommittedChanges && !storedHistory.redoSnapshots.isEmpty }
+
+  /// Records a changed edit and clears any redo branch.
+  public mutating func commit() {
+    guard hasUncommittedChanges else { return }
+    storedHistory.undoSnapshots.append(committed)
+    storedHistory.trimToLimit()
+    storedHistory.redoSnapshots.removeAll()
+    committed = snapshot
+  }
+
+  /// Restores the last commit if there are uncommitted changes, otherwise the
+  /// preceding undo step. Redo can restore either edit, including at a limit of zero.
   public mutating func undo() {
     if hasUncommittedChanges {
-      // Not `commit()` then pop: at the history limit, the commit would
-      // push out the oldest undo step for nothing, and with a limit of 0 it
-      // would drop the changes instead of undoing them.
-      history.redoStack = [feature]
-      feature = committedFeature
+      storedHistory.redoSnapshots = [snapshot]
+      snapshot = committed
       return
     }
-    guard let previous = history.undoStack.popLast() else {
-      return
-    }
-    history.redoStack.append(committedFeature)
-    committedFeature = previous
-    feature = previous
+    guard let previous = storedHistory.undoSnapshots.popLast() else { return }
+    storedHistory.redoSnapshots.append(committed)
+    committed = previous
+    snapshot = previous
   }
 
-  /// Reapplies the most recently undone feature.
+  /// Reapplies the most recently undone edit while the current edit is committed.
   public mutating func redo() {
-    guard canRedo, let next = history.redoStack.popLast() else {
-      return
-    }
-    history.undoStack.append(committedFeature)
-    history.trimToLimit()
-    committedFeature = next
-    feature = next
+    guard canRedo, let next = storedHistory.redoSnapshots.popLast() else { return }
+    storedHistory.undoSnapshots.append(committed)
+    storedHistory.trimToLimit()
+    committed = next
+    snapshot = next
   }
 
-  /// Returns `feature` to the latest commit.
+  /// Restores the committed feature and development without changing the history.
   public mutating func discardUncommittedChanges() {
-    feature = committedFeature
+    snapshot = committed
   }
 }
 
 extension EditingDocument {
 
-  /// The committed steps of a document's feature.
+  /// One edit in the source's coordinates. Hosts can reconstruct these values
+  /// from their own storage format.
+  public struct Snapshot: Equatable, Sendable {
+    public var feature: Content
+    public fileprivate(set) var rawDevelopment: RAWDevelopment?
+
+    public init(feature: Content) {
+      self.feature = feature
+    }
+
+    public init(feature: Content, rawDevelopment: RAWDevelopment) throws {
+      try rawDevelopment.validate()
+      self.feature = feature
+      self.rawDevelopment = rawDevelopment
+    }
+
+    fileprivate func adapted(to source: SourceImage) -> Self {
+      var result = self
+      switch source.kind {
+      case .bitmap: result.rawDevelopment = nil
+      case .raw: result.rawDevelopment = rawDevelopment ?? RAWDevelopment()
+      }
+      return result
+    }
+  }
+
   public struct History: Equatable, Sendable {
 
-    /// The maximum number of undo steps kept; nil keeps every step.
-    ///
-    /// Must not be negative: a negative limit is a precondition failure, here
-    /// as in the initializers. Lowering it drops the oldest steps.
+    /// The maximum number of undo steps. Nil keeps every step.
     public var limit: Int? {
       didSet {
         Self.requireValidLimit(limit)
@@ -155,57 +166,54 @@ extension EditingDocument {
       }
     }
 
-    /// Committed features before the latest commit, oldest first.
-    public internal(set) var undoStack: [Content]
+    /// Previous commits, oldest first, and undone commits, next redo last.
+    public fileprivate(set) var undoSnapshots: [Snapshot]
+    public fileprivate(set) var redoSnapshots: [Snapshot]
 
-    /// Undone features, the next redo last.
-    public internal(set) var redoStack: [Content]
+    /// Feature-only views for hosts that store just the root feature.
+    public var undoStack: [Content] { undoSnapshots.map(\.feature) }
+    public var redoStack: [Content] { redoSnapshots.map(\.feature) }
 
-    /// Creates an empty history.
-    ///
-    /// - Parameter limit: The maximum number of undo steps kept; nil keeps
-    ///   every step. Must not be negative.
     public init(limit: Int? = 100) {
-      self.init(undoStack: [], redoStack: [], limit: limit)
+      self.init(undoSnapshots: [], redoSnapshots: [], limit: limit)
     }
 
-    /// Restores a saved history.
-    ///
-    /// - Parameters:
-    ///   - undoStack: Committed features before the document's feature,
-    ///     oldest first. Steps beyond `limit` are dropped from the start.
-    ///   - redoStack: Undone features, the next redo last.
-    ///   - limit: The maximum number of undo steps kept; nil keeps every
-    ///     step. Must not be negative.
     public init(undoStack: [Content], redoStack: [Content], limit: Int? = 100) {
+      self.init(
+        undoSnapshots: undoStack.map(Snapshot.init(feature:)),
+        redoSnapshots: redoStack.map(Snapshot.init(feature:)),
+        limit: limit
+      )
+    }
+
+    public init(undoSnapshots: [Snapshot], redoSnapshots: [Snapshot], limit: Int? = 100) {
       Self.requireValidLimit(limit)
-      self.undoStack = undoStack
-      self.redoStack = redoStack
+      self.undoSnapshots = undoSnapshots
+      self.redoSnapshots = redoSnapshots
       self.limit = limit
       trimToLimit()
     }
 
-    /// Removes every undo and redo step. The limit is kept.
     public mutating func removeAll() {
-      undoStack.removeAll()
-      redoStack.removeAll()
+      undoSnapshots.removeAll()
+      redoSnapshots.removeAll()
     }
 
-    mutating func push(_ committed: Content) {
-      undoStack.append(committed)
-      redoStack.removeAll()
-      trimToLimit()
+    fileprivate func adapted(to source: SourceImage) -> Self {
+      Self(
+        undoSnapshots: undoSnapshots.map { $0.adapted(to: source) },
+        redoSnapshots: redoSnapshots.map { $0.adapted(to: source) },
+        limit: limit
+      )
     }
 
     private static func requireValidLimit(_ limit: Int?) {
       precondition(limit.map { $0 >= 0 } ?? true, "A history limit must not be negative.")
     }
 
-    mutating func trimToLimit() {
-      guard let limit, undoStack.count > limit else {
-        return
-      }
-      undoStack.removeFirst(undoStack.count - limit)
+    fileprivate mutating func trimToLimit() {
+      guard let limit, undoSnapshots.count > limit else { return }
+      undoSnapshots.removeFirst(undoSnapshots.count - limit)
     }
   }
 }
@@ -213,6 +221,11 @@ extension EditingDocument {
 // MARK: - Rendering
 
 extension EditingDocument {
+
+  /// The full-resolution input to the root feature with the current RAW settings.
+  public func makeInputImage() throws -> CIImage {
+    try Preprocessor(source: source, development: rawDevelopment).makeImage()
+  }
 
   /// Renders the feature over the full-resolution source image.
   ///
@@ -234,8 +247,12 @@ extension EditingDocument {
     adjustmentRendering: AdjustmentRendering = .standard
   ) throws -> RenderedImage {
     let startTime = CACurrentMediaTime()
+    var options = options
+    if rawDevelopment != nil, options.outputColorSpace == nil {
+      options.outputColorSpace = Preprocessor.rawColorSpace
+    }
     let rendered = try ExportRenderer(adjustmentRendering: adjustmentRendering).render(
-      from: source.makeCIImage(),
+      from: makeInputImage(),
       feature: feature,
       options: options,
       device: device

@@ -226,7 +226,7 @@ struct ImageEditorResetTests {
     var options = ImageEditor.Options()
     options.aspectRatioPolicy = .fixed(.square)
     // A preparation that fails leaves the editor unloaded for good.
-    let loader = PreviewSourceLoader(source: host.document.source) { _ in nil }
+    let loader = PreviewSourceLoader(source: host.document.source) { _, _ in nil }
     let mounted = mountEditor(
       ImageEditorContent(
         document: host.binding,

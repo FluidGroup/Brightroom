@@ -78,6 +78,29 @@ struct EditingCanvasViewFeatureFlowTests {
     return feature
   }
 
+  @Test(arguments: [true, false])
+  func `Redevelopment updates both surfaces without committing a crop or resetting zoom`(isCrop: Bool) throws {
+    let feature = makeAngledFeature(degrees: 5)
+    let harness = makeLoadedCanvasView(feature: feature, target: isCrop ? .crop : nil)
+    let view = harness.canvasView
+    view.frame = CGRect(x: 0, y: 0, width: 320, height: 320)
+    view.layoutIfNeeded()
+    let surface = isCrop ? view.cropSurface as EditingCanvasView.CanvasSurface : view.toolSurface
+    let canvas = try #require(surface.canvasView)
+    let scroll = surface.scrollView
+    scroll.setZoomScale(min(scroll.maximumZoomScale, scroll.zoomScale * 1.4), animated: false)
+    let zoom = scroll.zoomScale, offset = scroll.contentOffset
+    let proposed = view.proposedCrop
+    let updated = CIImage(color: .red).cropped(to: CGRect(origin: .zero, size: imageSize))
+    view.setSource(.init(editingSourceImage: updated, imageSize: imageSize))
+    let key = isCrop ? view.cropSurface.currentCanvasInputKey?.sourceImage : view.toolSurface.currentCanvasRenderInputKey?.sourceImage
+    #expect(key == ObjectIdentifier(updated))
+    #expect(surface.canvasView === canvas)
+    #expect(view.proposedCrop == proposed)
+    #expect(scroll.zoomScale == zoom && scroll.contentOffset == offset)
+    #expect(harness.emitted.isEmpty)
+  }
+
   private enum RenderingFailure: Error { case resource }
 
   private struct RenderingProbe: Sendable {

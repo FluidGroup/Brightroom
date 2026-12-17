@@ -27,11 +27,9 @@ import BrightroomEngine
 /// Gives its content one `PreviewSourceLoader` for the lifetime of this view's
 /// identity.
 ///
-/// Give it an identity per source image (`.id(source)`): the loader is created
-/// once per identity and released with it, so the GPU-resident editing source
-/// lives only while an editor shows the image. The content starts loading
-/// (`await loader.load()` in a `.task`); every view of one identity shares the
-/// loader, so the image is decoded once.
+/// Give it an identity per source image (`.id(source)`). Views of that source
+/// share the loader and its GPU-resident preview for the lifetime of the editor.
+/// The content requests the current development in `.task(id: document.rawDevelopment)`.
 struct PreviewSourceReader<Content: View>: View {
 
   // `State(initialValue:)` is evaluated on every init but kept only for a

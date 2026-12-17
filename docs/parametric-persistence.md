@@ -173,12 +173,15 @@ Notes:
 
 ## Documents and History
 
-An `EditingDocument` is the source image, the root feature, and the root
-feature's undo history. `SourceImage` is not storable: store how your app
-finds the image again (a file name, a Photos local identifier), and create a
-new `SourceImage` when you restore. The history is optional. Its steps are
-root features, so store them with the same conversion as the current one,
-and restore them with `EditingDocument.History(undoStack:redoStack:limit:)`.
+Store how to reopen the source image along with the document's current
+`snapshot`. For RAW, store the snapshot's white balance (as shot or Kelvin and
+tint) and exposure compensation with its feature. Restore a step through
+`EditingDocument.Snapshot(feature:rawDevelopment:)`. The current snapshot and
+the history's `undoSnapshots` and `redoSnapshots` can then be restored with
+`EditingDocument(source:snapshot:history:)`.
+
+For a host that stores only features, the following example restores each
+RAW step at its shooting settings. The history is optional.
 
 ```swift
 import BrightroomEngine

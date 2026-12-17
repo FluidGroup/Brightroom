@@ -46,12 +46,11 @@ package struct PreviewSource: Equatable, Sendable {
 /// Package access: editors in BrightroomUI (`ImageEditorCanvas`,
 /// `ImageEditor`) create a loader for their document's source image through
 /// `PreviewSourceReader` and keep it while they are shown. Apps never create
-/// one; a custom editor displays `SourceImage.makeCIImage(maxPixelSize:)`.
+/// one. A custom editor can obtain its developed input with `EditingDocument.makeInputImage()`.
 ///
 /// The loader holds no edit and no history: `EditingDocument` does. It only
-/// decodes the image once into a `PreviewSource`, which the editor's views
-/// share. Release it when the editor goes away; the document keeps only the
-/// lightweight `SourceImage`.
+/// prepares the current development into a `PreviewSource`, which the editor's views
+/// share. Releasing the loader releases its prepared preview.
 @MainActor
 package final class PreviewSourceLoader {
 
@@ -74,8 +73,7 @@ package final class PreviewSourceLoader {
 
   // MARK: - State Properties
 
-  /// Published on the main actor: `.idle`, then `.loading` once `load()` is
-  /// called, then `.loaded` or `.failed`.
+  /// Published on the main actor. During a refresh, the last loaded image stays visible.
   @GraphStored package private(set) var phase: Phase = .idle
 
   /// The prepared preview; nil until `phase` is `.loaded`.
@@ -91,66 +89,65 @@ package final class PreviewSourceLoader {
   /// The source image this loader prepares.
   package let source: SourceImage
 
-  private let prepare: @Sendable (SourceImage) async -> PreviewSource?
-
-  /// The one preparation every `load()` call awaits; nil until the first
-  /// call.
-  private var preparation: Task<Void, Never>?
-
-  // MARK: - Initializers
-
-  /// Creates a loader that prepares `source` once `load()` is called.
-  package convenience init(source: SourceImage) {
-    self.init(source: source, prepare: { await PreviewSource.make(from: $0) })
+  struct Request: Equatable, Sendable {
+    var rawDevelopment: RAWDevelopment?
+    var thumbnailShortSideLength = PreviewSource.thumbnailShortSideLength
+    var previewShortSideLength = PreviewSource.previewShortSideLength
   }
 
-  /// Creates a loader that prepares `source` with `prepare`, which returns nil
-  /// on failure. Tests use it to count, delay, or fail the preparation.
+  private let prepare: @Sendable (SourceImage, Request) async -> PreviewSource?
+  private var requested: Request?
+  private var displayed: Request?
+  private var decoding: Task<PreviewSource?, Never>?
+  private var preparation: Task<Void, Never>?
+
+  package convenience init(source: SourceImage) {
+    self.init(source: source, prepare: { await PreviewSource.make(from: $0, request: $1) })
+  }
+
   init(
     source: SourceImage,
-    prepare: @escaping @Sendable (SourceImage) async -> PreviewSource?
+    prepare: @escaping @Sendable (SourceImage, Request) async -> PreviewSource?
   ) {
     self.source = source
     self.prepare = prepare
   }
 
-  // MARK: - Loading
+  /// Concurrent requests for the same settings share their preparation.
+  /// The displayed pixels stay mounted until their replacement is ready.
+  package func load(rawDevelopment: RAWDevelopment? = nil) async {
+    await load(Request(rawDevelopment: rawDevelopment))
+  }
 
-  /// Prepares the preview, and returns once `phase` is `.loaded` or
-  /// `.failed`.
-  ///
-  /// The first call starts one preparation off the main actor at once,
-  /// without waiting for the main actor to be free; every call, concurrent or
-  /// later, awaits that same preparation, so the image is decoded once. The
-  /// preparation is not tied to any caller's task: cancelling a caller (a
-  /// SwiftUI `.task` whose view disappeared) neither cancels it for the others
-  /// nor leaves `phase` at `.loading`; the cancelled caller still returns when
-  /// the preparation ends. A started preparation always runs to its end.
-  package func load() async {
-    if preparation == nil {
-      phase = .loading
-      let source = source
-      let prepare = prepare
-      // Detached, so the decode starts now rather than when the main actor
-      // next runs a task (an editor's presentation animation can hold it for
-      // tens of milliseconds), and so no caller's cancellation reaches it.
-      let decoding = Task.detached(priority: Task.currentPriority) {
-        await prepare(source)
+  func load(_ request: Request) async {
+    guard !Task.isCancelled else { return }
+    if requested != request {
+      requested = request
+      preparation?.cancel()
+      let previous = decoding
+      previous?.cancel()
+      if displayed == request, previewSource != nil {
+        preparation = nil
+        return
       }
-      // Publishes `phase` on the main actor once the decode ends.
+      if previewSource == nil { phase = .loading }
+      let prepare = prepare
+      let source = source
+      // Core Image may already be rendering. Serialize replacements and skip
+      // superseded requests before allocating another preview.
+      let next = Task.detached(priority: Task.currentPriority) {
+        if let previous { _ = await previous.value }
+        guard !Task.isCancelled else { return nil as PreviewSource? }
+        let result = await prepare(source, request)
+        return Task.isCancelled ? nil : result
+      }
+      decoding = next
       preparation = Task { [weak self] in
-        let previewSource = await decoding.value
-        // Defensive only: every `load()` caller keeps the loader alive until
-        // this task ends, so releasing the editor does not end the decode
-        // early.
-        guard let self else {
-          return
-        }
-        if let previewSource {
-          phase = .loaded(previewSource)
-        } else {
-          phase = .failed
-        }
+        let preview = await next.value
+        guard !Task.isCancelled, let self else { return }
+        self.decoding = nil
+        self.displayed = preview == nil ? nil : request
+        self.phase = preview.map(Phase.loaded) ?? .failed
       }
     }
     await preparation?.value
@@ -182,40 +179,15 @@ extension PreviewSource {
   /// upscaled.
   static let thumbnailShortSideLength: CGFloat = 180
 
-  /// Decodes `source` into a thumbnail and an editing source, and uploads the
-  /// editing source to the GPU; nil when the pixels cannot be decoded.
-  ///
-  /// Runs off the calling actor: decoding and the upload's wait block.
   @concurrent
-  static func make(from source: SourceImage) async -> PreviewSource? {
-    let storage = source.storage
-    let orientation = storage.orientation
-
-    guard
-      let thumbnailCGImage = storage.makeResizedCGImage(shortSideLength: thumbnailShortSideLength),
-      let editingSourceCGImage = storage.makeResizedCGImage(shortSideLength: previewShortSideLength)
-    else {
-      EngineLog.error(.preview, "Failed to prepare the editing source.")
-      return nil
-    }
-
-    assert(editingSourceCGImage.colorSpace != nil)
-
-    /**
-     Upload the editing source into a persistent GPU texture *before* the
-     loader publishes `.loaded` (which reveals the editing canvas). See
-     `PreviewTextureUpload`. Without Metal, the CPU-backed image is the
-     editing source.
-     */
-    let image = PreviewTextureUpload.makeGPUResidentSource(
-      cgImage: editingSourceCGImage,
-      orientation: orientation
-    ) ?? editingSourceCGImage._makeCIImage(orientation: orientation)
-
-    return PreviewSource(
-      source: source,
-      thumbnail: thumbnailCGImage._makeCIImage(orientation: orientation),
-      image: image
-    )
+  static func make(
+    from source: SourceImage, request: PreviewSourceLoader.Request = .init()
+  ) async -> PreviewSource? {
+    guard let preprocessor = try? Preprocessor(source: source, development: request.rawDevelopment),
+      let image = preprocessor.makePreviewImage(shortSideLength: request.previewShortSideLength, gpuResident: true),
+      !Task.isCancelled,
+      let thumbnail = preprocessor.makePreviewImage(shortSideLength: request.thumbnailShortSideLength, gpuResident: false)
+    else { return nil }
+    return PreviewSource(source: source, thumbnail: thumbnail, image: image)
   }
 }

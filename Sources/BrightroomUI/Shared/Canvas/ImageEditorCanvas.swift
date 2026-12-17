@@ -256,9 +256,7 @@ public struct ImageEditorCanvas: View {
           editingTarget: editingTarget,
           brush: brush
         )
-        // `EditingCanvasView` binds its source once, at creation. Tying the
-        // representable's identity to the image makes an image swap rebuild
-        // the canvas instead of leaving it bound to the old image.
+        // A different original gets a new viewport. Redevelopment keeps this one.
         .id(previewSource.source)
         .transition(.opacity.animation(.smooth))
         #elseif os(macOS)
@@ -269,7 +267,6 @@ public struct ImageEditorCanvas: View {
           areAnimationsEnabled: areAnimationsEnabled,
           editingTarget: editingTarget
         )
-        // `EditingCanvasView` binds its source once, at creation, as on iOS.
         .id(previewSource.source)
         .transition(.opacity.animation(.smooth))
         #endif
@@ -287,8 +284,8 @@ public struct ImageEditorCanvas: View {
           .transition(.opacity.animation(.smooth))
       }
     }
-    .task {
-      await previewSourceLoader.load()
+    .task(id: document.wrappedValue.rawDevelopment) { [development = document.wrappedValue.rawDevelopment] in
+      await previewSourceLoader.load(rawDevelopment: development)
     }
   }
 
