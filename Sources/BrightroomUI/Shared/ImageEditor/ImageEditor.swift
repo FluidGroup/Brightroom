@@ -128,6 +128,16 @@ public struct ImageEditor: View {
     /// `effects.preset`; the host's `effects.custom` is left as it is.
     public var filters: [FilterFeature] = []
 
+    #if os(iOS)
+    /// The editing modes to show in the bottom toolbar, in order.
+    ///
+    /// Defaults to every mode in the upstream order. Pass a subset to
+    /// hide modes the host doesn't need; for example, omit `.filters`
+    /// when no filter presets are supplied. An empty array is treated
+    /// as all modes.
+    public var modes: [ImageEditor.Mode] = ImageEditor.Mode.allCases
+    #endif
+
     public init() {
 
     }
@@ -193,3 +203,29 @@ public struct ImageEditor: View {
     .id(document.source)
   }
 }
+
+// MARK: - Mode resolution
+
+#if os(iOS)
+extension ImageEditor.Options {
+
+  /// The modes the editor will show, deduped, order-preserved.
+  ///
+  /// An empty input falls back to every mode. Exposed as a pure
+  /// function so unit tests can verify mode filtering without a view.
+  public static func resolvedModes(
+    from modes: [ImageEditor.Mode]
+  ) -> [ImageEditor.Mode] {
+    var seen = Set<ImageEditor.Mode>()
+    let unique = modes.filter { seen.insert($0).inserted }
+    return unique.isEmpty ? ImageEditor.Mode.allCases : unique
+  }
+
+  /// Whether the mode toolbar should be visible.
+  public static func shouldShowModeToolbar(
+    resolvedModes: [ImageEditor.Mode]
+  ) -> Bool {
+    resolvedModes.count > 1
+  }
+}
+#endif

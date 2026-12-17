@@ -59,7 +59,7 @@ struct ImageEditorContent: View {
   @State private var guideHasCropChanges: Bool?
   @State private var aspectRatioSelection: AspectRatioSelection
   @State private var isSelectingAspectRatio = false
-  @State private var editingMode: ImageEditor.Mode = .crop
+  @State private var editingMode: ImageEditor.Mode
   @State private var localBlurState = LocalBlurState()
   @State private var adjustmentParameter: ImageEditor.Adjustment =
     .exposure
@@ -78,6 +78,8 @@ struct ImageEditorContent: View {
     self.localizedStrings = localizedStrings
     self.onDone = onDone
     self.onCancel = onCancel
+    let resolved = ImageEditor.Options.resolvedModes(from: options.modes)
+    self._editingMode = State(initialValue: resolved.first ?? .crop)
     self._session = State(
       initialValue: ImageEditorSession(documentAtStart: document.wrappedValue)
     )
@@ -197,11 +199,15 @@ struct ImageEditorContent: View {
           }
         }
         .safeAreaInset(edge: .bottom) {
-          ModeToolbar(
-            selection: editingMode,
-            isLoaded: isLoaded,
-            onSelect: { selectMode($0, canvas: canvas) }
-          )
+          let resolved = ImageEditor.Options.resolvedModes(from: options.modes)
+          if ImageEditor.Options.shouldShowModeToolbar(resolvedModes: resolved) {
+            ModeToolbar(
+              modes: resolved,
+              selection: editingMode,
+              isLoaded: isLoaded,
+              onSelect: { selectMode($0, canvas: canvas) }
+            )
+          }
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
@@ -486,13 +492,14 @@ struct ImageEditorContent: View {
 
   private struct ModeToolbar: View {
 
+    let modes: [ImageEditor.Mode]
     let selection: ImageEditor.Mode
     let isLoaded: Bool
     let onSelect: (ImageEditor.Mode) -> Void
 
     var body: some View {
       let body = HStack(spacing: 12) {
-        ForEach(ImageEditor.Mode.allCases) { mode in
+        ForEach(modes) { mode in
           _Button(
             mode: mode,
             isSelected: selection == mode,
@@ -571,13 +578,13 @@ extension ImageEditor {
   /// interaction surface `ImageEditorCanvas` exposes. Future modes are represented
   /// here even before their controls are implemented so the UI tree can settle
   /// around the same routing model.
-  enum Mode: CaseIterable, Equatable, Identifiable {
+  public enum Mode: CaseIterable, Equatable, Identifiable, Sendable {
     case crop
     case localBlur
     case filters
     case adjust
 
-    var id: Self { self }
+    public var id: Self { self }
 
     var title: String {
       switch self {
