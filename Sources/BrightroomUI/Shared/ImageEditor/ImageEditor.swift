@@ -88,15 +88,86 @@ import BrightroomParametric
 public struct ImageEditor: View {
 
   public struct LocalizedStrings {
+
+    // MARK: Toolbar buttons
+
     public var done: String = "Done"
     public var cancel: String = "Cancel"
     /// The button that restores every parameter to its initial value, as
     /// one undoable step and without a confirmation.
     public var reset: String = "Reset"
+
+    // MARK: Mode titles
+
+    public var cropMode: String = "Crop"
+    public var blurMode: String = "Blur"
+    public var filtersMode: String = "Filters"
+    public var adjustMode: String = "Adjust"
+
+    /// VoiceOver label for the Blur mode (distinct from its tab title).
+    public var blurMasking: String = "Blur Masking"
+    /// VoiceOver label for the Adjust mode (distinct from its tab title).
+    public var adjustmentsMode: String = "Adjustments"
+
+    // MARK: Crop toolbar
+
+    public var rotate: String = "Rotate"
+    public var aspectRatioButton: String = "Aspect Ratio"
+    public var rotation: String = "Rotation"
+
+    // MARK: Aspect ratios
+
     public var originalAspectRatio: String = "ORIGINAL"
     public var freeformAspectRatio: String = "FREEFORM"
     public var squareAspectRatio: String = "SQUARE"
+    public var verticalOrientation: String = "Vertical"
+    public var horizontalOrientation: String = "Horizontal"
+
+    // MARK: Filters
+
     public var originalFilter: String = "ORIGINAL"
+
+    // MARK: Adjustment parameters
+
+    public var exposure: String = "Exposure"
+    public var brightness: String = "Brightness"
+    public var contrast: String = "Contrast"
+    public var saturation: String = "Saturation"
+    public var vibrance: String = "Vibrance"
+    public var colorGrading: String = "Color Grading"
+    public var warmth: String = "Warmth"
+    public var highlights: String = "Highlights"
+    public var shadows: String = "Shadows"
+    public var blurAdjustment: String = "Blur"
+    public var vignette: String = "Vignette"
+    public var grain: String = "Grain"
+
+    // MARK: Color grading
+
+    public var tonalRange: String = "Tonal range"
+    public var hue: String = "Hue"
+    public var gradingSaturation: String = "Saturation"
+    public var luminance: String = "Luminance"
+    public var blending: String = "Blending"
+    public var balance: String = "Balance"
+    public var resetRange: String = "Reset range"
+    public var resetGrading: String = "Reset grading"
+
+    // MARK: Grain
+
+    public var grainAmount: String = "Amount"
+    public var grainSize: String = "Size"
+    public var grainRoughness: String = "Roughness"
+    public var resetGrain: String = "Reset grain"
+
+    // MARK: Blur masking
+
+    public var brushSize: String = "Brush Size"
+    public var clearBlurMask: String = "Clear Blur Mask"
+
+    // MARK: Canvas
+
+    public var imageCouldNotBeLoaded: String = "The image could not be loaded"
 
     public init() {}
   }
@@ -193,3 +264,45 @@ public struct ImageEditor: View {
     .id(document.source)
   }
 }
+
+// MARK: - LocalizedStrings lookup helpers
+
+#if os(iOS)
+extension ImageEditor.LocalizedStrings {
+
+  func title(for mode: ImageEditor.Mode) -> String {
+    switch mode {
+    case .crop: return cropMode
+    case .localBlur: return blurMode
+    case .filters: return filtersMode
+    case .adjust: return adjustMode
+    }
+  }
+
+  func accessibilityLabel(for mode: ImageEditor.Mode) -> String {
+    switch mode {
+    case .crop: return cropMode
+    case .localBlur: return blurMasking
+    case .filters: return filtersMode
+    case .adjust: return adjustmentsMode
+    }
+  }
+
+  func title(for adjustment: ImageEditor.Adjustment) -> String {
+    switch adjustment {
+    case .exposure: return exposure
+    case .brightness: return brightness
+    case .contrast: return contrast
+    case .saturation: return saturation
+    case .vibrance: return vibrance
+    case .colorGrading: return colorGrading
+    case .warmth: return warmth
+    case .highlights: return highlights
+    case .shadows: return shadows
+    case .gaussianBlur: return blurAdjustment
+    case .vignette: return vignette
+    case .grain: return grain
+    }
+  }
+}
+#endif

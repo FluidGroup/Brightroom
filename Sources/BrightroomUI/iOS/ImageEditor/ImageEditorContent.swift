@@ -150,6 +150,7 @@ struct ImageEditorContent: View {
               localBlurState: localBlurState,
               straightenAngle: straightenAngle,
               isStraightening: isStraightening,
+              localizedStrings: localizedStrings,
               lockedAspectRatio: aspectRatioSelection.aspectRatio(
                 originalAspectRatio: originalAspectRatio
               ),
@@ -199,6 +200,7 @@ struct ImageEditorContent: View {
         .safeAreaInset(edge: .bottom) {
           ModeToolbar(
             selection: editingMode,
+            localizedStrings: localizedStrings,
             isLoaded: isLoaded,
             onSelect: { selectMode($0, canvas: canvas) }
           )
@@ -208,9 +210,7 @@ struct ImageEditorContent: View {
         .toolbarColorScheme(.dark, for: .navigationBar, .bottomBar)
         .toolbar {
           EditorToolbar(
-            resetTitle: localizedStrings.reset,
-            cancelTitle: localizedStrings.cancel,
-            doneTitle: localizedStrings.done,
+            localizedStrings: localizedStrings,
             isLoaded: isLoaded,
             isResettable: isResettable,
             // A failed preparation leaves nothing to edit; Done stays the
@@ -487,6 +487,7 @@ struct ImageEditorContent: View {
   private struct ModeToolbar: View {
 
     let selection: ImageEditor.Mode
+    let localizedStrings: ImageEditor.LocalizedStrings
     let isLoaded: Bool
     let onSelect: (ImageEditor.Mode) -> Void
 
@@ -495,6 +496,8 @@ struct ImageEditorContent: View {
         ForEach(ImageEditor.Mode.allCases) { mode in
           _Button(
             mode: mode,
+            title: localizedStrings.title(for: mode),
+            accessibilityLabel: localizedStrings.accessibilityLabel(for: mode),
             isSelected: selection == mode,
             isEnabled: isLoaded
           ) {
@@ -516,6 +519,8 @@ struct ImageEditorContent: View {
     private struct _Button: View {
 
       let mode: ImageEditor.Mode
+      let title: String
+      let accessibilityLabel: String
       let isSelected: Bool
       let isEnabled: Bool
       let action: () -> Void
@@ -530,7 +535,7 @@ struct ImageEditorContent: View {
                 .frame(width: 28, height: 28)
             }
 
-            Text(mode.title)
+            Text(title)
               .font(
                 .system(size: 11, weight: isSelected ? .semibold : .regular)
               )
@@ -541,7 +546,7 @@ struct ImageEditorContent: View {
           .frame(width: 48, height: 48)
         }
         .disabled(!isEnabled)
-        .accessibilityLabel(mode.accessibilityLabel)
+        .accessibilityLabel(accessibilityLabel)
         .accessibilityValue(isSelected ? "selected" : "not selected")
         .accessibilityIdentifier(mode.accessibilityIdentifier)
       }
@@ -664,6 +669,7 @@ private struct CanvasHost: View {
   let localBlurState: LocalBlurState
   let straightenAngle: Angle?
   let isStraightening: Bool
+  let localizedStrings: ImageEditor.LocalizedStrings
   let lockedAspectRatio: AspectRatio?
   let editingTarget: ImageEditorCanvas.Target?
   let onCropGuideChange: @MainActor (ImageEditorCanvas.CropGuide) -> Void
@@ -672,7 +678,8 @@ private struct CanvasHost: View {
     ImageEditorCanvas(
       document: $document,
       displayedFeature: displayedFeature,
-      previewSourceLoader: previewSourceLoader
+      previewSourceLoader: previewSourceLoader,
+      imageCouldNotBeLoadedMessage: localizedStrings.imageCouldNotBeLoaded
     )
     .cropGuideDisabled(mode != .crop)
     .straightenAngle(straightenAngle, isEditing: isStraightening)
@@ -734,6 +741,7 @@ private struct ControlHost: View {
       case .localBlur:
         LocalBlurControl(
           brushDiameter: localBlurState.brushDiameter,
+          localizedStrings: localizedStrings,
           isLoaded: isLoaded,
           isPaintable: isLocalBlurPaintable,
           onSetBrushDiameter: onSetBrushDiameter,
@@ -756,6 +764,7 @@ private struct ControlHost: View {
           sliderValue: currentFeature.map {
             adjustmentParameter.sliderValue(in: $0)
           } ?? 0,
+          localizedStrings: localizedStrings,
           isLoaded: isLoaded,
           onSelectParameter: onSelectAdjustmentParameter,
           onSetValue: onSetAdjustmentValue,
@@ -775,9 +784,7 @@ private struct ControlHost: View {
 
 private struct EditorToolbar: ToolbarContent {
 
-  let resetTitle: String
-  let cancelTitle: String
-  let doneTitle: String
+  let localizedStrings: ImageEditor.LocalizedStrings
   let isLoaded: Bool
   /// Whether anything differs from the initial feature, so Reset is shown.
   let isResettable: Bool
@@ -796,7 +803,7 @@ private struct EditorToolbar: ToolbarContent {
     if let onCancel {
       ToolbarItem(placement: .topBarLeading) {
         ToolbarTextButton(
-          title: cancelTitle,
+          title: localizedStrings.cancel,
           accessibilityIdentifier: "image-editor.cancel",
           isEnabled: true,
           role: .normal,
@@ -815,7 +822,7 @@ private struct EditorToolbar: ToolbarContent {
       case .crop:
         ToolbarIconButton(
           systemName: "rotate.left",
-          accessibilityLabel: "Rotate",
+          accessibilityLabel: localizedStrings.rotate,
           accessibilityIdentifier: "image-editor.rotate",
           isEnabled: isLoaded && mode == .crop,
           isHighlighted: false,
@@ -833,7 +840,7 @@ private struct EditorToolbar: ToolbarContent {
     ToolbarItem(placement: .principal) {
       if isResettable {
         ToolbarTextButton(
-          title: resetTitle,
+          title: localizedStrings.reset,
           accessibilityIdentifier: "image-editor.reset",
           isEnabled: isLoaded,
           role: .highlighted,
@@ -852,7 +859,7 @@ private struct EditorToolbar: ToolbarContent {
       case .crop:
         ToolbarIconButton(
           systemName: "aspectratio",
-          accessibilityLabel: "Aspect Ratio",
+          accessibilityLabel: localizedStrings.aspectRatioButton,
           accessibilityIdentifier: "image-editor.aspect",
           isEnabled: isLoaded && mode == .crop,
           isHighlighted: isSelectingAspectRatio,
@@ -873,7 +880,7 @@ private struct EditorToolbar: ToolbarContent {
 
     ToolbarItem(placement: .topBarTrailing) {
       ToolbarTextButton(
-        title: doneTitle,
+        title: localizedStrings.done,
         accessibilityIdentifier: "image-editor.done",
         isEnabled: isDoneEnabled,
         role: .highlighted,
@@ -960,6 +967,7 @@ private struct ToolbarTextButton: View {
 private struct LocalBlurControl: View {
 
   let brushDiameter: CGFloat
+  let localizedStrings: ImageEditor.LocalizedStrings
   let isLoaded: Bool
   /// False while the local blur's mask is not a plain brush
   /// (`ImageEditorFeature.isLocalBlurPaintable`), whether the document
@@ -969,10 +977,6 @@ private struct LocalBlurControl: View {
   let isPaintable: Bool
   let onSetBrushDiameter: (CGFloat) -> Void
   let onClearLocalBlur: () -> Void
-
-  /// Why the brush is unavailable while `isPaintable` is false.
-  static let unpaintableHint =
-    "Unavailable: this blur's mask is not a plain brush mask. Clear the blur to paint a new one."
 
   var body: some View {
     HStack(spacing: 18) {
@@ -1014,12 +1018,12 @@ private struct LocalBlurControl: View {
       .frame(height: 50)
       .disabled(!isPaintable)
       .opacity(isPaintable ? 1 : 0.5)
-      .accessibilityLabel("Brush Size")
-      .accessibilityHint(isPaintable ? "" : Self.unpaintableHint)
+      .accessibilityLabel(localizedStrings.brushSize)
+      .accessibilityHint(isPaintable ? "" : "")
 
       ToolbarIconButton(
         systemName: "trash",
-        accessibilityLabel: "Clear Blur Mask",
+        accessibilityLabel: localizedStrings.clearBlurMask,
         accessibilityIdentifier: "image-editor.local-blur.clear",
         isEnabled: isLoaded,
         isHighlighted: false,
@@ -1232,6 +1236,7 @@ private struct AdjustmentsControl: View {
 
   let selection: ImageEditor.Adjustment
   let sliderValue: Double
+  let localizedStrings: ImageEditor.LocalizedStrings
   let isLoaded: Bool
   let onSelectParameter: (ImageEditor.Adjustment) -> Void
   /// Called for each value while dragging.
@@ -1253,6 +1258,7 @@ private struct AdjustmentsControl: View {
           ForEach(ImageEditor.Adjustment.allCases) { parameter in
             AdjustmentButton(
               parameter: parameter,
+              title: localizedStrings.title(for: parameter),
               isSelected: parameter == selection,
               action: { onSelectParameter(parameter) }
             )
@@ -1263,10 +1269,10 @@ private struct AdjustmentsControl: View {
       .frame(height: 56)
 
       if selection == .colorGrading {
-        ColorGradingControl(grading: grading, onChange: onSetGrading, onEnd: onEndGrading)
+        ColorGradingControl(grading: grading, localizedStrings: localizedStrings, onChange: onSetGrading, onEnd: onEndGrading)
           .padding(.horizontal, 24)
       } else if selection == .grain {
-        GrainControl(grain: grain, onChange: onSetGrain, onEnd: onEndGrain)
+        GrainControl(grain: grain, localizedStrings: localizedStrings, onChange: onSetGrain, onEnd: onEndGrain)
           .padding(.horizontal, 24)
       } else if let sliderRange = selection.sliderRange {
         SteppedSlider(
@@ -1306,7 +1312,7 @@ private struct AdjustmentsControl: View {
         .id(selection)
         .tint(.white)
         .frame(height: 44)
-        .accessibilityLabel(selection.title)
+        .accessibilityLabel(localizedStrings.title(for: selection))
         .padding(.horizontal, 24)
       }
     }
@@ -1335,6 +1341,7 @@ private struct AdjustmentsControl: View {
 private struct AdjustmentButton: View {
 
   let parameter: ImageEditor.Adjustment
+  let title: String
   let isSelected: Bool
   let action: () -> Void
 
@@ -1346,7 +1353,7 @@ private struct AdjustmentButton: View {
           .symbolRenderingMode(.monochrome)
           .frame(width: 30, height: 22)
 
-        Text(parameter.title)
+        Text(title)
           .font(.system(size: 10, weight: isSelected ? .semibold : .regular))
           .lineLimit(1)
           .minimumScaleFactor(0.7)
@@ -1355,7 +1362,7 @@ private struct AdjustmentButton: View {
       .frame(width: 64, height: 48)
     }
     .buttonStyle(.plain)
-    .accessibilityLabel(parameter.title)
+    .accessibilityLabel(title)
     .accessibilityValue(isSelected ? "selected" : "not selected")
     .accessibilityIdentifier(parameter.accessibilityIdentifier)
   }
@@ -1386,6 +1393,7 @@ private struct AdjustmentControl: View {
       } else {
         StraightenSlider(
           value: straightenAngle?.degrees ?? 0,
+          rotationLabel: localizedStrings.rotation,
           isEnabled: isLoaded,
           onChange: onSetStraightenAngle,
           onEditingEnded: onEndStraightening
@@ -1403,6 +1411,7 @@ private struct AdjustmentControl: View {
 private struct StraightenSlider: View {
 
   let value: Double
+  let rotationLabel: String
   let isEnabled: Bool
   let onChange: (Double) -> Void
   let onEditingEnded: (Double) -> Void
@@ -1450,7 +1459,7 @@ private struct StraightenSlider: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .opacity(isEnabled ? 1 : 0.5)
     .disabled(!isEnabled)
-    .accessibilityLabel("Rotation")
+    .accessibilityLabel(rotationLabel)
     .environment(\.colorScheme, .dark)
   }
 
@@ -1628,6 +1637,7 @@ private struct AspectRatioPicker: View {
       HStack(spacing: 18) {
         AspectRatioDirectionButton(
           direction: .vertical,
+          accessibilityLabel: localizedStrings.verticalOrientation,
           selectedDirection: selectedDirection,
           isEnabled: canSelectDirection,
           onSelect: selectDirection
@@ -1635,6 +1645,7 @@ private struct AspectRatioPicker: View {
 
         AspectRatioDirectionButton(
           direction: .horizontal,
+          accessibilityLabel: localizedStrings.horizontalOrientation,
           selectedDirection: selectedDirection,
           isEnabled: canSelectDirection,
           onSelect: selectDirection
@@ -1773,6 +1784,7 @@ private struct AspectRatioButton: View {
 private struct AspectRatioDirectionButton: View {
 
   let direction: AspectRatioDirection
+  let accessibilityLabel: String
   let selectedDirection: AspectRatioDirection
   let isEnabled: Bool
   let onSelect: (AspectRatioDirection) -> Void
@@ -1802,7 +1814,7 @@ private struct AspectRatioDirectionButton: View {
     }
     .buttonStyle(.plain)
     .disabled(!isEnabled)
-    .accessibilityLabel(direction.accessibilityLabel)
+    .accessibilityLabel(accessibilityLabel)
     .accessibilityValue(isSelected ? "selected" : "not selected")
     .accessibilityIdentifier(direction.accessibilityIdentifier)
   }
