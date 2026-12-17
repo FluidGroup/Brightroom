@@ -13,7 +13,7 @@ let package = Package(
     .library(name: "BrightroomUI", targets: ["BrightroomUI"]),
   ],
   dependencies: [
-    .package(url: "https://github.com/VergeGroup/swift-state-graph", exact: "0.17.0"),
+    .package(url: "https://github.com/VergeGroup/swift-state-graph", from: "1.0.2"),
   ],
   targets: [
     // SwiftPM compiles the target's `.metal` sources into its default
