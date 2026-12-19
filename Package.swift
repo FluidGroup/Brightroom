@@ -16,10 +16,9 @@ let package = Package(
     .package(url: "https://github.com/VergeGroup/swift-state-graph", from: "1.0.2"),
   ],
   targets: [
-    // SwiftPM compiles the target's `.metal` sources into its default
-    // library without a resource declaration. Declaring them as resources
-    // makes Tuist's package integration compile each one twice, which Xcode
-    // rejects as duplicate tasks.
+    // Xcode and Swift Build compile these shaders automatically. Explicit
+    // resources would also put them in Tuist's Resources phase, compiling
+    // them twice. The plugin only handles the older SwiftPM command line.
     .target(
       name: "BrightroomParametric",
       dependencies: ["BrightroomColorAdjustmentKernels"],
@@ -27,7 +26,8 @@ let package = Package(
         // Included by the compiled `.metal` sources; not a standalone package
         // input.
         "BrushStampFalloff.metalh"
-      ]
+      ],
+      plugins: [.plugin(name: "BuildMaskKernels")]
     ),
     // General Core Image kernels require different Metal flags from the
     // stitchable and live brush shaders in BrightroomParametric.
@@ -68,6 +68,10 @@ let package = Package(
     .testTarget(
       name: "BrightroomCanvasTests",
       dependencies: ["BrightroomEngine", "BrightroomUI", "BrightroomParametric"]
+    ),
+    .plugin(
+      name: "BuildMaskKernels",
+      capability: .buildTool()
     ),
     .plugin(
       name: "BuildColorAdjustmentKernels",
