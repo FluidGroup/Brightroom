@@ -62,6 +62,20 @@ public struct AdjustmentRendering: Sendable, Equatable {
     }
 
     public mutating func replace(
+      _ feature: ParametricCurveFeature.Type,
+      with implementation: Implementation<ParametricCurveFeature>
+    ) {
+      implementations.parametricCurve = implementation
+    }
+
+    public mutating func replace(
+      _ feature: ColorCalibrationFeature.Type,
+      with implementation: Implementation<ColorCalibrationFeature>
+    ) {
+      implementations.colorCalibration = implementation
+    }
+
+    public mutating func replace(
       _ feature: HighlightsFeature.Type,
       with implementation: Implementation<HighlightsFeature>
     ) {
@@ -156,6 +170,8 @@ public struct AdjustmentRendering: Sendable, Equatable {
     var exposure: Implementation<ExposureFeature>?
     var saturation: Implementation<SaturationFeature>?
     var vibrance: Implementation<VibranceFeature>?
+    var parametricCurve: Implementation<ParametricCurveFeature>?
+    var colorCalibration: Implementation<ColorCalibrationFeature>?
     var highlights: Implementation<HighlightsFeature>?
     var shadows: Implementation<ShadowsFeature>?
     var highlightsShadows: Implementation<HighlightsShadowsFeature>?
@@ -174,6 +190,8 @@ public struct AdjustmentRendering: Sendable, Equatable {
         ("ExposureFeature", exposure?.identity),
         ("SaturationFeature", saturation?.identity),
         ("VibranceFeature", vibrance?.identity),
+        ("ParametricCurveFeature", parametricCurve?.identity),
+        ("ColorCalibrationFeature", colorCalibration?.identity),
         ("HighlightsFeature", highlights?.identity),
         ("ShadowsFeature", shadows?.identity),
         ("HighlightsShadowsFeature", highlightsShadows?.identity),
@@ -236,6 +254,22 @@ public struct AdjustmentRendering: Sendable, Equatable {
     context: FeatureEvaluationContext
   ) throws -> CIImage? {
     try implementations.vibrance?.operation(feature, image, context)
+  }
+
+  package func apply(
+    _ feature: ParametricCurveFeature,
+    to image: CIImage,
+    context: FeatureEvaluationContext
+  ) throws -> CIImage? {
+    try implementations.parametricCurve?.operation(feature, image, context)
+  }
+
+  package func apply(
+    _ feature: ColorCalibrationFeature,
+    to image: CIImage,
+    context: FeatureEvaluationContext
+  ) throws -> CIImage? {
+    try implementations.colorCalibration?.operation(feature, image, context)
   }
 
   package func apply(
