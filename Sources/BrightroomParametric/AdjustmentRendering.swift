@@ -48,6 +48,13 @@ public struct AdjustmentRendering: Sendable, Equatable {
     }
 
     public mutating func replace(
+      _ feature: ContrastFeature.Type,
+      with implementation: Implementation<ContrastFeature>
+    ) {
+      implementations.contrast = implementation
+    }
+
+    public mutating func replace(
       _ feature: SaturationFeature.Type,
       with implementation: Implementation<SaturationFeature>
     ) {
@@ -59,6 +66,20 @@ public struct AdjustmentRendering: Sendable, Equatable {
       with implementation: Implementation<VibranceFeature>
     ) {
       implementations.vibrance = implementation
+    }
+
+    public mutating func replace(
+      _ feature: ParametricCurveFeature.Type,
+      with implementation: Implementation<ParametricCurveFeature>
+    ) {
+      implementations.parametricCurve = implementation
+    }
+
+    public mutating func replace(
+      _ feature: ColorCalibrationFeature.Type,
+      with implementation: Implementation<ColorCalibrationFeature>
+    ) {
+      implementations.colorCalibration = implementation
     }
 
     public mutating func replace(
@@ -154,8 +175,11 @@ public struct AdjustmentRendering: Sendable, Equatable {
   fileprivate struct Implementations: Sendable {
 
     var exposure: Implementation<ExposureFeature>?
+    var contrast: Implementation<ContrastFeature>?
     var saturation: Implementation<SaturationFeature>?
     var vibrance: Implementation<VibranceFeature>?
+    var parametricCurve: Implementation<ParametricCurveFeature>?
+    var colorCalibration: Implementation<ColorCalibrationFeature>?
     var highlights: Implementation<HighlightsFeature>?
     var shadows: Implementation<ShadowsFeature>?
     var highlightsShadows: Implementation<HighlightsShadowsFeature>?
@@ -172,8 +196,11 @@ public struct AdjustmentRendering: Sendable, Equatable {
     var identity: Identity {
       let entries: [(String, Identity?)] = [
         ("ExposureFeature", exposure?.identity),
+        ("ContrastFeature", contrast?.identity),
         ("SaturationFeature", saturation?.identity),
         ("VibranceFeature", vibrance?.identity),
+        ("ParametricCurveFeature", parametricCurve?.identity),
+        ("ColorCalibrationFeature", colorCalibration?.identity),
         ("HighlightsFeature", highlights?.identity),
         ("ShadowsFeature", shadows?.identity),
         ("HighlightsShadowsFeature", highlightsShadows?.identity),
@@ -223,6 +250,14 @@ public struct AdjustmentRendering: Sendable, Equatable {
   }
 
   package func apply(
+    _ feature: ContrastFeature,
+    to image: CIImage,
+    context: FeatureEvaluationContext
+  ) throws -> CIImage? {
+    try implementations.contrast?.operation(feature, image, context)
+  }
+
+  package func apply(
     _ feature: SaturationFeature,
     to image: CIImage,
     context: FeatureEvaluationContext
@@ -236,6 +271,22 @@ public struct AdjustmentRendering: Sendable, Equatable {
     context: FeatureEvaluationContext
   ) throws -> CIImage? {
     try implementations.vibrance?.operation(feature, image, context)
+  }
+
+  package func apply(
+    _ feature: ParametricCurveFeature,
+    to image: CIImage,
+    context: FeatureEvaluationContext
+  ) throws -> CIImage? {
+    try implementations.parametricCurve?.operation(feature, image, context)
+  }
+
+  package func apply(
+    _ feature: ColorCalibrationFeature,
+    to image: CIImage,
+    context: FeatureEvaluationContext
+  ) throws -> CIImage? {
+    try implementations.colorCalibration?.operation(feature, image, context)
   }
 
   package func apply(

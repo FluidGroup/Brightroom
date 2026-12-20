@@ -31,6 +31,31 @@ struct InitialCropMinimumSizeTests {
     #expect(!document.canUndo)
   }
 
+  @Test func `A custom framing preserves its ratio when growing a small off-center crop`() async throws {
+    let image = try makeImage()
+    let selection = CGRect(x: 230.25, y: 120, width: 105, height: 105)
+    let policy = InitialCrop(framingAspectRatio: .square) { _ in
+      CropFeature(rect: selection)
+    }
+    let document = await EditingDocument(source: image, initialCrop: policy)
+    let rect = document.feature.crop.rect
+    #expect(rect.size == CGSize(width: 128, height: 128))
+    #expect(abs(rect.midX - selection.midX) <= 0.5)
+    #expect(abs(rect.midY - selection.midY) <= 0.5)
+    #expect(!document.canUndo)
+  }
+
+  @Test func `A custom framing aligns a fractional selection to the same ratio as a centered crop`() async throws {
+    let image = SourceImage(cgImage: try Fixtures.makeCGImage(width: 1001, height: 667))
+    let ratio = AspectRatio(width: 4, height: 5)
+    let policy = InitialCrop(framingAspectRatio: ratio) { input in
+      CropFeature(rect: ratio.rectThatFits(in: input.crop.rect))
+    }
+    let custom = await EditingDocument(source: image, initialCrop: policy)
+    let centered = await EditingDocument(source: image, initialCrop: .aspectRatio(ratio))
+    #expect(custom.feature.crop == centered.feature.crop)
+  }
+
   @Test func `A crop that reaches the minimum is kept`() async throws {
     let image = try makeImage()
     let requested = CropFeature(topLeftRect: CGRect(x: 100, y: 100, width: 300, height: 128), imageSize: imageSize)

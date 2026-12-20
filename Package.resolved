@@ -1,12 +1,13 @@
 {
+  "originHash" : "56d0fb4fed2b05b5bfd5f964aa19e2821b41508b84235fa4ad7ebebb109de3f2",
   "pins" : [
     {
       "identity" : "swift-state-graph",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/VergeGroup/swift-state-graph",
       "state" : {
-        "revision" : "47e4f536c2e1ae75f00cb547934e43f3728e3bfc",
-        "version" : "0.17.0"
+        "revision" : "cd7dbe9fac6707c953b6401f43ae22baa3e3413e",
+        "version" : "1.0.2"
       }
     },
     {
@@ -14,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/swiftlang/swift-syntax.git",
       "state" : {
-        "revision" : "4799286537280063c85a32f09884cfbca301b1a1",
-        "version" : "602.0.0"
+        "revision" : "050f1a346fbbac0ca2cfb15a95274f7bd1cf0ccf",
+        "version" : "604.0.0"
       }
     },
     {
@@ -28,5 +29,5 @@
       }
     }
   ],
-  "version" : 2
+  "version" : 3
 }

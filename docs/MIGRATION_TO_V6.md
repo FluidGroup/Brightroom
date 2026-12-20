@@ -69,7 +69,10 @@ dependencies: [
 
 The requirements: iOS 17 and macOS 14 for every product, Swift 6.3 or later
 in Swift 6 language mode. On macOS, BrightroomUI has `ImageEditorCanvas` as a
-viewer; the built-in editor is iOS only. The products are the same.
+viewer with zoom commands, reports and a shared preview source
+([Building Your Own Editor](#building-your-own-editor)); the built-in editor
+is iOS only, as are crop and brush editing for now. The products are the
+same.
 
 BrightroomParametric no longer imports SwiftUI: the feature tree rows moved
 to BrightroomUI ([Debug Feature Tree](#debug-feature-tree)) and
@@ -116,13 +119,14 @@ sections.
 | `CropEditingState` | Removed from the public API. Use `CropFeature`. | [CropEditingState](#cropeditingstate-is-no-longer-public) |
 | `EditingStack.CropModifier` (BrightroomEngine) | `InitialCrop` (BrightroomUI) | [InitialCrop](#initialcrop-replaces-cropmodifier) |
 | `SwiftUIMetalImageView`, `ImageDisplayBackground` | Removed; the demo app keeps its own copy | [Helpers No Longer Public](#helpers-no-longer-public) |
+| (none) | `PreviewSourceReader` | [Building Your Own Editor](#building-your-own-editor) |
 
 ### BrightroomEngine
 
 | 5.1.1 | 6.0 | See |
 | --- | --- | --- |
 | `ImageProvider`, `ImageSource`, `ImageProviderError` | `SourceImage`, `SourceImageError` | [SourceImage](#sourceimage-replaces-imageprovider) |
-| `EditingStack` (with `Edit`, `Loaded`, `Options`, `Revision`), `EditingStackError` | Removed. Its edit and history are `EditingDocument`; its loading is `SourceImage`. | [EditingStack](#editingstack-is-removed) |
+| `EditingStack` (with `Edit`, `Loaded`, `Options`, `Revision`), `EditingStackError` | Removed. Its edit and history are `EditingDocument`; its loading is `SourceImage`, and its preview images are a `PreviewSourceLoader`'s `PreviewSource`. | [EditingStack](#editingstack-is-removed) |
 | `BrightRoomImageRenderer`, `ImageRenderer` | `EditingDocument.render(options:)` | [EditingStack](#editingstack-is-removed) |
 | `EditingFeatureTree`, `FeatureTreePoint` | Removed. Address features by member name. | [Addressing Features](#addressing-features) |
 | `PixelAspectRatio` | `AspectRatio` (BrightroomParametric) | [Aspect Ratio](#aspect-ratio) |
@@ -877,16 +881,20 @@ precondition failure), and `history.removeAll()` drops them.
 
 ### EditingStack Is Removed
 
-`EditingStack` is gone. BrightroomUI's editors prepare their preview
-themselves, with a package-internal loader that holds no edit and no history;
-apps never create one.
+`EditingStack` is gone. BrightroomUI's editors prepare their preview source
+themselves. To show the image in views of your own, a `PreviewSourceLoader`
+(BrightroomEngine) prepares it once into a `PreviewSource`, the downsampled
+editing copy and a thumbnail, and holds no edit and no history. In SwiftUI,
+`PreviewSourceReader` (BrightroomUI) keeps one loader per image, which you
+can share with the canvas
+([Building Your Own Editor](#building-your-own-editor)).
 
 | 5.1.1 | 6.0 |
 | --- | --- |
 | `EditingStack(imageProvider:options:cropModifier:)` | A `SourceImage`, then `ImageEditorDocument(source:)`, or `await ImageEditorDocument(source:initialCrop:)` for a policy-decided crop |
-| `start()`, `isLoading`, `loadedState` | None. The editor prepares its preview. To show the image yourself, use `SourceImage.makeCIImage(maxPixelSize:)`. |
+| `start()`, `isLoading`, `loadedState` | The editors prepare their own preview source. For views of your own: `PreviewSourceLoader(source:)`, `await load()`, and `phase` (`.idle`, `.loading`, `.loaded(_:)`, `.failed`), or `PreviewSourceReader` in SwiftUI. |
 | `Loaded.makeOriginalCIImage()` | `SourceImage.makeCIImage()` |
-| `Loaded.thumbnailImage`, `editingSourceImage`, `editingSourceCGImage` | `SourceImage.makeCIImage(maxPixelSize:)` |
+| `Loaded.thumbnailImage`, `editingSourceImage`, `editingSourceCGImage` | `PreviewSource.thumbnail` and `image`, from a loader's `previewSource` (`CIImage`s; the editing copy is GPU-resident when a Metal device is available), or `SourceImage.makeCIImage(maxPixelSize:)` |
 | `Loaded.currentEdit`, `EditingStack.Edit`, `featureTree`, `updateFeature(id:mutate:)`, `Edit.makeEditingDocument(orientedImageSize:)` | `document.feature`, read and written by member name |
 | `undo()`, `redo()`, `Loaded.canUndo`, `Loaded.canRedo` | `document.undo()`, `redo()`, `canUndo`, `canRedo` |
 | `commitCurrentEditIfNeeded()`, `Loaded.hasUncommittedChanges` | `document.commit()`, `hasUncommittedChanges` |
@@ -1286,9 +1294,13 @@ replacement on `ImageEditorCanvas`
   you pass a different value. To lock again after a reset, pass `nil` and
   then the ratio, or mirror `CropGuide.lockedAspectRatio` into your state
   so the ratio you pass changes.
-- `rotation(_:)` is removed. Turn the output with the proxy's
-  `rotateCounterclockwise()` (below) and read the turn from
-  `CropGuide.pendingCrop.quarterTurn`.
+- `rotation(_:)` is removed. Use the proxy's `setQuarterTurn(_:policy:)`
+  for an absolute orientation and read `CropGuide.pendingCrop?.quarterTurn`.
+  For a relative turn, `rotateCounterclockwise()` preserves the selection
+  and rotates the frame (`.preserveSelection`). To turn the image within a
+  portrait or landscape frame, use `rotateImageCounterclockwise()`
+  (`.preserveOutputAspectRatio`). Neither command writes the document until
+  you apply the pending crop.
 - `ResetAction`, `RotateAction`, and `ApplyAction`, with
   `registerResetAction(_:)`, `registerRotateAction(_:)`, and
   `registerApplyAction(_:)`, are replaced by `ImageEditorCanvasReader`,
@@ -1409,6 +1421,51 @@ struct CropEditor: View {
 }
 ```
 
+## Building Your Own Editor
+
+5.x kept the editor's preview inside `EditingStack` and had no macOS UI. In
+Brightroom 6 the preview source is public, and the
+canvas can use your `PreviewSourceLoader`, so an editor of your own shows the
+canvas's pixels without decoding the image again. On macOS, where
+BrightroomUI has no built-in editor, this is how you build one.
+
+- **Preview source.** `PreviewSource` (BrightroomEngine) holds a source
+  image's downsampled editing copy (`image`) and thumbnail (`thumbnail`),
+  with the `SourceImage` they come from (`source`). A
+  `PreviewSourceLoader(source:)` prepares it: `await load()` decodes the
+  image once, off the main actor, however many views call it, and `phase`
+  (`.idle`, `.loading`, `.loaded(_:)`, `.failed`) and `previewSource`
+  publish the result on the main actor. `PreviewSourceReader(source:content:)`
+  (BrightroomUI) keeps one loader per source image: when its source changes,
+  it gives its content a new loader and a new identity, so state kept inside
+  the content starts afresh for the new image.
+- **The canvas.** Both `ImageEditorCanvas` initializers take
+  `previewSourceLoader:` after `document:`. The canvas shows that loader's
+  preview source when it is of the document's image, and prepares its own
+  otherwise. It starts the loader it is given, also one that replaces
+  another, such as a new loader that retries a failed load. To show your own
+  loading and failure views in place of the canvas's, start the loader
+  yourself and show the canvas once `phase` is `.loaded`.
+  `displayedFeature(_:)` shows a feature you have not written,
+  such as a slider value in progress or the original to compare with. It
+  changes only how the members the editing target does not edit are drawn:
+  while the target is `.crop`, the canvas draws the document's crop, and
+  while it is `.localBlur`, the document's blur. Canvas changes still apply
+  to the document. This holds on macOS too, where the default target is
+  `.crop`: pass `.editingTarget(nil)` to draw the displayed feature whole.
+- **macOS.** The canvas is a viewer with zoom and pan; `.editingTarget(nil)`
+  asks for one. `onZoomChange(_:)` reports an `ImageEditorCanvas.Zoom`
+  (`scale`, `fitScale`, `maximumScale`, `displayScale`, `fraction`,
+  `isFitted`, `isAtMaximum`, `percent`, and an initializer for your tests),
+  `onPointerChange(_:)` reports the crop-output pixel under the pointer,
+  `pointSampling(_:)` turns a click into a crop-output point,
+  `fitMargin(_:)` keeps a margin around the output at the fit, and
+  `canvasAccessibilityLabel(_:)` names the canvas for VoiceOver. These
+  modifiers are unavailable on iOS. `ImageEditorCanvasReader`
+  and `ImageEditorCanvasProxy` are available on macOS with the zoom
+  commands `zoomIn()`, `zoomOut()`, `zoomToFit()`, and `zoom(toFraction:)`,
+  which iOS does not have; the crop commands stay iOS only.
+
 ## InitialCrop Replaces CropModifier
 
 `EditingStack.CropModifier` is now `InitialCrop` in BrightroomUI. It runs
@@ -1424,11 +1481,11 @@ undo does not return to the full-image crop.
   image's size, with a zero origin), `imageSize` (the oriented pixel size),
   and `crop` (the whole image). The closure runs off the main actor, so the
   state it captures must be `Sendable`; move blocking work to your own
-  queue, as `faceDetection` does. To unit-test the closure, call it with an
+  queue. To unit-test the closure, call it with an
   `InitialCrop.Input(image:imageSize:crop:)` you create.
 - The document snaps the returned crop to whole pixels inside the image with
   `CropFeature.pixelAligned(imageSize:)`. A policy with a ratio
-  (`.aspectRatio(_:)`, `faceDetection(aspectRatio:)`) gets exactly that ratio
+  (`.aspectRatio(_:)` or `InitialCrop(framingAspectRatio:_:)`) gets exactly that ratio
   in whole pixels when its lowest terms are both at most 32, as a crop under
   ImageEditor's locked ratio is written: 4:5 of a 4032 × 3024 photo is
   2416 × 3020. Snapping each edge gives 2418 × 3024, slightly off the ratio,
@@ -1442,7 +1499,8 @@ undo does not return to the full-image crop.
   square image) stays as it is. 5.1.1 kept such crops as they were, so a
   small face could start as a 105 × 104 crop that the editor's zoom could
   not show.
-- `.faceDetection(paddingBias:aspectRatio:)` takes an `AspectRatio`.
+- `InitialCrop.faceDetection(paddingBias:aspectRatio:)` is deprecated.
+  Move detection into your app as shown in [Custom initial crops](custom-initial-crop.md).
   `.fullImage` keeps the whole image, and `.aspectRatio(_:)` starts from the
   largest centered crop of a ratio. None of them locks the ratio in the
   editor; use `ImageEditor.Options.aspectRatioPolicy` for that.
@@ -1465,10 +1523,11 @@ import BrightroomEngine
 import BrightroomParametric
 import BrightroomUI
 
+// FaceFraming is the app-side Vision example linked above.
 func makeFramedDocument(for source: SourceImage) async -> ImageEditorDocument {
   await ImageEditorDocument(
     source: source,
-    initialCrop: .faceDetection(aspectRatio: .square)
+    initialCrop: FaceFraming.automatic(aspectRatio: .square)
   )
 }
 
@@ -1524,7 +1583,7 @@ relying on the compiler to find them.
 
 - Aspect ratios describe the final output:
   `CropFeature.fitted(to:imageSize:)`, the canvas's `lockedAspectRatio(_:)`,
-  and `InitialCrop.faceDetection(aspectRatio:)`. A locked ratio turns with
+  and `InitialCrop(framingAspectRatio:_:)`. A locked ratio turns with
   the output without refitting the selection.
 - Crops keep the requested canvas at every rotation; parts outside the input
   are transparent. Quarter turns no longer trim a row or column to even out
@@ -1597,7 +1656,7 @@ the other compiled and selected the wrong area.
 | `adjustmentAngle` | `CropFeature.straightenRadians`; `Angle(radians:)` converts it |
 | `updateCropExtent(toFitAspectRatio:)`, `updateCropExtentIfNeeded(toFitAspectRatio:)` | `CropFeature.fitted(to:imageSize:)` |
 | `updateCropExtent(_:)` | `CropFeature(topLeftRect:imageSize:quarterTurn:straightenRadians:)` |
-| `updateCropExtent(toFitBoundingBox:respectingApectRatio:)` | `InitialCrop.faceDetection(paddingBias:aspectRatio:)`, or your own rectangle fitted to the ratio and aligned in the order the `fittingRect` row of [Crop Conversions](#crop-conversions) gives |
+| `updateCropExtent(toFitBoundingBox:respectingApectRatio:)` | [Custom initial crops](custom-initial-crop.md), or your own rectangle fitted to the ratio and aligned in the order the `fittingRect` row of [Crop Conversions](#crop-conversions) gives |
 | `makeInitial()` | `CropFeature(rect: CGRect(origin: .zero, size: imageSize))` |
 | `isRenderingEquivalent(to:)` | `CropFeature.isPixelEquivalent(to:imageSize:)` |
 | `id` | None ([Removed Identity and Flags](#removed-identity-and-flags)) |
@@ -1846,7 +1905,7 @@ for.
 | `CropGeometry.cropRect(toFitAspectRatio:in:)` | `CropFeature.fitted(to:imageSize:)` (the ratio describes the output) |
 | `CropGeometry.fittingRect(rect:in:respectingAspectRatio:)`, `fittingRect(rect:in:straightenRadians:respectingAspectRatio:)` | `CropFeature.pixelAligned(imageSize:)`, which clips the selection (or fits its straightened footprint) to the image. To keep a ratio, fit it the way 5.1.1 did before aligning: without straightening, intersect your rectangle with the image (`rect.intersection(CGRect(origin: .zero, size: imageSize))`) and then fit the ratio into the result with `AspectRatio.rectThatFits(in:)`; with straightening, fit the ratio into your rectangle. Fitting the ratio first and letting `pixelAligned` clip a rectangle that extends past the image loses the ratio. |
 | `CropGeometry.rect(_:turnedBy:)` | None. For a sideways turn, exchange the width and height about the same center. |
-| `CropGeometry.cropRect(toFitBoundingBox:within:in:respectingAspectRatio:)` | `InitialCrop.faceDetection(paddingBias:aspectRatio:)`, or your own rectangle fitted to the ratio and aligned in the order the `fittingRect` row gives |
+| `CropGeometry.cropRect(toFitBoundingBox:within:in:respectingAspectRatio:)` | [Custom initial crops](custom-initial-crop.md), or your own rectangle fitted to the ratio and aligned in the order the `fittingRect` row gives |
 
 ### Image Decoding
 

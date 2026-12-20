@@ -99,6 +99,88 @@ struct HostedEditorTests {
     var guides: [ImageEditorCanvas.CropGuide] = []
   }
 
+  @Test(arguments: [false, true])
+  func `Four image turns restore the original framing even after fitting`(locked: Bool) async throws {
+    let image = try DocumentTestFixtures.makeImage()
+    let host = Host(EditingDocument(source: image))
+    let initial = host.document.feature.crop
+    let ratio = locked ? AspectRatio(image.pixelSize) : nil
+    let box = ProxyBox()
+    let recorder = GuideRecorder()
+    let mounted = try await mount(
+      ImageEditorCanvasReader { canvas in
+        ImageEditorCanvas(document: host.binding, areAnimationsEnabled: false)
+          .lockedAspectRatio(ratio)
+          .onCropGuideChange { recorder.guides.append($0) }
+          .onAppear { box.proxy = canvas }
+      }
+    )
+    defer { mounted.window.isHidden = true }
+    let canvas = try #require(box.proxy)
+
+    for turn in [QuarterTurn.counterclockwise90, .counterclockwise180, .counterclockwise270, .zero] {
+      let writes = host.writes
+      canvas.rotateImageCounterclockwise()
+      let guide = try #require(recorder.guides.last)
+      #expect(guide.lockedAspectRatio == ratio)
+      #expect(guide.pendingCrop?.quarterTurn == turn)
+      #expect(host.writes == writes)
+
+      canvas.applyPendingCrop()
+      host.document.commit()
+      #expect(host.document.feature.crop == guide.pendingCrop)
+      let rendered = try await host.document.render().cgImage
+      // The 20 × 40 fixture only fits a 10 × 20 portrait frame sideways.
+      #expect(rendered.width == (turn.isSideways ? 10 : 20))
+      #expect(rendered.height == (turn.isSideways ? 20 : 40))
+    }
+    #expect(host.document.feature.crop == initial)
+
+    // The original command still turns the selection and its lock together.
+    canvas.rotateCounterclockwise()
+    let guide = try #require(recorder.guides.last)
+    #expect(guide.lockedAspectRatio == ratio?.swapped())
+    #expect(guide.pendingCrop?.rect == initial.rect)
+    #expect(guide.pendingCrop?.quarterTurn == .counterclockwise90)
+  }
+
+  @Test func `Absolute turns use the latest manual framing and do not accumulate rounding`() async throws {
+    let host = Host(EditingDocument(source: try DocumentTestFixtures.makeImage()))
+    let box = ProxyBox()
+    let mounted = try await mount(
+      ImageEditorCanvasReader { canvas in
+        ImageEditorCanvas(document: host.binding, areAnimationsEnabled: false)
+          .onAppear { box.proxy = canvas }
+      }
+    )
+    defer { mounted.window.isHidden = true }
+    let canvas = try #require(box.proxy)
+    let view = mounted.canvasView
+    canvas.setQuarterTurn(.counterclockwise270, policy: .preserveOutputAspectRatio)
+    var manual = try #require(view.proposedCrop)
+    #expect(manual.rotation == .counterclockwise270)
+    manual.updateCropExtent(CGRect(x: 2, y: 8, width: 13, height: 8))
+    view.setCrop(manual)
+
+    canvas.setQuarterTurn(.zero, policy: .preserveOutputAspectRatio)
+    let upright = try #require(view.proposedCrop)
+    #expect(upright.cropExtent.size == CGSize(width: 8, height: 13))
+    canvas.setQuarterTurn(.zero, policy: .preserveOutputAspectRatio)
+    #expect(view.proposedCrop == upright)
+    canvas.setQuarterTurn(.counterclockwise270, policy: .preserveOutputAspectRatio)
+    #expect(view.proposedCrop == manual)
+
+    view.setStraightenAngle(.degrees(10))
+    let straightened = try #require(view.proposedCrop)
+    for _ in 0..<4 {
+      canvas.rotateImageCounterclockwise()
+      #expect(view.proposedCrop?.adjustmentAngle == straightened.adjustmentAngle)
+    }
+    #expect(view.proposedCrop == straightened)
+    canvas.setQuarterTurn(.counterclockwise180, policy: .preserveSelection)
+    #expect(view.proposedCrop?.cropExtent == straightened.cropExtent)
+  }
+
   @Test func `The crop canvas reports its guide after mounting, once`() async throws {
     let host = Host(EditingDocument(source: try DocumentTestFixtures.makeImage()))
     let recorder = GuideRecorder()

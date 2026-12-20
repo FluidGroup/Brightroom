@@ -7,6 +7,27 @@ import Testing
 
 struct AdjustmentRenderingTests {
 
+  @Test func contrastKeepsTheAuthoredOffsetAndStandardRecipe() throws {
+    var setup = AdjustmentRendering.Setup()
+    setup.replace(ContrastFeature.self, with: .init(
+      identity: .init(implementation: "test.contrast", version: "1", configuration: "")
+    ) { feature, image, _ in
+      #expect(feature.value == -0.37)
+      return image
+    })
+    let rendering = setup.makeRendering()
+    #expect(rendering != .standard)
+    let feature = ContrastFeature(value: -0.37)
+    let source = RenderingFixtures.removingOffset(try RenderingFixtures.makeSource())
+    let overridden = try FeatureRenderer(adjustmentRendering: rendering).makeImage(from: source, feature: feature)
+    #expect(overridden === source)
+    let standard = try FeatureRenderer().makeImage(from: source, feature: feature)
+    let expected = source.applyingFilter("CIColorControls", parameters: [kCIInputContrastKey: 0.63])
+      .cropped(to: source.extent)
+    #expect(standard.extent == source.extent)
+    #expect(RenderingFixtures.pixels(of: standard) == RenderingFixtures.pixels(of: expected))
+  }
+
   @Test func standardTextureUsesTheScaledGaussianNeighborhood() throws {
     let input = try RenderingFixtures.makeSource()
     let original = RenderingFixtures.pixels(of: input)
@@ -304,8 +325,11 @@ extension AdjustmentRenderingTests {
     }
     var setup = AdjustmentRendering.Setup()
     setup.replace(ExposureFeature.self, with: failing())
+    setup.replace(ContrastFeature.self, with: failing())
     setup.replace(SaturationFeature.self, with: failing())
     setup.replace(VibranceFeature.self, with: failing())
+    setup.replace(ParametricCurveFeature.self, with: failing())
+    setup.replace(ColorCalibrationFeature.self, with: failing())
     setup.replace(HighlightsFeature.self, with: failing())
     setup.replace(ShadowsFeature.self, with: failing())
     setup.replace(HighlightsShadowsFeature.self, with: failing())
@@ -323,8 +347,11 @@ extension AdjustmentRenderingTests {
     bands[.red] = .init(hue: 10)
     let active: [AnyImageEffect] = [
       AnyImageEffect(ExposureFeature(ev: 1)),
+      AnyImageEffect(ContrastFeature(value: 0.25)),
       AnyImageEffect(SaturationFeature(value: 0.2)),
       AnyImageEffect(VibranceFeature(amount: 20)),
+      AnyImageEffect(ParametricCurveFeature(lights: 20)),
+      AnyImageEffect(ColorCalibrationFeature(red: .init(hue: 20))),
       AnyImageEffect(HighlightsFeature(value: 0.2)),
       AnyImageEffect(ShadowsFeature(value: 0.2)),
       AnyImageEffect(HighlightsShadowsFeature(highlights: -30, shadows: 40)),
@@ -340,8 +367,11 @@ extension AdjustmentRenderingTests {
     ]
     let neutral: [AnyImageEffect] = [
       AnyImageEffect(ExposureFeature(ev: 0)),
+      AnyImageEffect(ContrastFeature(value: 0)),
       AnyImageEffect(SaturationFeature(value: 0)),
       AnyImageEffect(VibranceFeature()),
+      AnyImageEffect(ParametricCurveFeature()),
+      AnyImageEffect(ColorCalibrationFeature()),
       AnyImageEffect(HighlightsFeature(value: 0)),
       AnyImageEffect(ShadowsFeature(value: 0)),
       AnyImageEffect(HighlightsShadowsFeature(highlights: 0, shadows: 0)),

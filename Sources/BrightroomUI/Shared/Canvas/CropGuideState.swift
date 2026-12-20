@@ -176,6 +176,37 @@ struct CropGuideState: Equatable, Sendable {
     return swapsDimensions
   }
 
+  /// Reframes this selection for an absolute turn without turning the output lock.
+  func reframed(for newRotation: QuarterTurn) -> Self {
+    var result = self
+    result.rotation = newRotation
+    guard rotation.isSideways != newRotation.isSideways, cropExtent.width != cropExtent.height else {
+      return result
+    }
+
+    // The stored rectangle precedes the output turn. Exchange its axes
+    // about the subject, accounting for the footprint of the straighten angle.
+    var swapped = CGRect(
+      x: cropExtent.midX - cropExtent.height / 2,
+      y: cropExtent.midY - cropExtent.width / 2,
+      width: cropExtent.height,
+      height: cropExtent.width
+    )
+    // A mixed odd/even size puts the exchanged edges on half pixels.
+    // Move the origin to the nearest pixel so inward snapping keeps the size.
+    if adjustmentAngle == .zero {
+      swapped.origin.x.round()
+      swapped.origin.y.round()
+    }
+    result.cropExtent = CropGeometry.translatedIntoBounds(
+      rect: swapped,
+      in: imageSize,
+      straightenRadians: adjustmentAngle.radians
+    )
+    result.alignToAspectRatio()
+    return result
+  }
+
   /// Sets an output aspect ratio and fits a centered selection inside the image.
   /// The stored extent remains in the orientation before the output quarter turn.
   mutating func updateCropExtent(toFitAspectRatio newAspectRatio: AspectRatio) {

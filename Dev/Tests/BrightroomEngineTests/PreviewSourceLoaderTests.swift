@@ -195,6 +195,78 @@ struct PreviewSourceLoaderTests {
     #expect(await calls.value == 4)
   }
 
+  /// A host's view and the canvas share the loader: the view's `load()` waits
+  /// for the canvas's development instead of replacing it.
+  @Test func `A load without a development keeps the one asked for last, and nil is as shot for a RAW`() async throws {
+    let source = try SourceImage(contentsOf: _url(forResource: "AppleRAW_1", ofType: "DNG"))
+    let requests = Recorder()
+    let loader = PreviewSourceLoader(source: source) { source, request in
+      await requests.append(request.rawDevelopment)
+      // A new image per preparation, so the test can tell them apart.
+      let image = CIImage(color: .gray).cropped(to: CGRect(x: 0, y: 0, width: 4, height: 4))
+      return PreviewSource(source: source, thumbnail: image, image: image)
+    }
+
+    // Before the canvas asks, a view's `load()` prepares the shooting
+    // settings, which the canvas's request for `RAWDevelopment()` shares.
+    await loader.load()
+    let asShot = try #require(loader.previewSource)
+    await loader.load(rawDevelopment: RAWDevelopment())
+    #expect(loader.previewSource?.image === asShot.image)
+
+    await loader.load(rawDevelopment: RAWDevelopment(exposureEV: 1))
+    let developed = try #require(loader.previewSource)
+    #expect(developed.image !== asShot.image)
+    await loader.load()
+    #expect(loader.previewSource?.image === developed.image)
+    #expect(await requests.values == [RAWDevelopment(), RAWDevelopment(exposureEV: 1)])
+  }
+
+  /// SwiftUI starts sibling tasks in no set order, so a host view's `load()`
+  /// can ask before the canvas does: it then waits for the canvas's pixels.
+  @Test func `A load that the canvas's development replaces returns with the canvas's pixels`() async throws {
+    let source = try SourceImage(contentsOf: _url(forResource: "AppleRAW_1", ofType: "DNG"))
+    let image = CIImage(color: .gray).cropped(to: CGRect(x: 0, y: 0, width: 4, height: 4))
+    let developed = PreviewSource(source: source, thumbnail: image, image: image)
+    let asShotStarted = Gate(), releaseAsShot = Gate()
+    let developedStarted = Gate(), releaseDeveloped = Gate()
+    let requests = Recorder()
+    let loader = PreviewSourceLoader(source: source) { source, request in
+      await requests.append(request.rawDevelopment)
+      guard request.rawDevelopment == RAWDevelopment() else {
+        await developedStarted.open()
+        await releaseDeveloped.wait()
+        return developed
+      }
+      await asShotStarted.open()
+      await releaseAsShot.wait()
+      return PreviewSource(source: source, thumbnail: .empty(), image: .empty())
+    }
+
+    // The host view asks first, for the shooting settings; the canvas then
+    // asks for its document's development, which replaces that preparation.
+    let hasReturned = OSAllocatedUnfairLock(initialState: false)
+    let hostView = Task {
+      await loader.load()
+      hasReturned.withLock { $0 = true }
+      return loader.phase
+    }
+    await asShotStarted.wait()
+    let canvas = Task { await loader.load(rawDevelopment: RAWDevelopment(exposureEV: 1)) }
+    await Task.yield()
+    await releaseAsShot.open()
+
+    // The replaced preparation has ended and the canvas's is held, so a load
+    // that returned meanwhile would have returned while loading.
+    await developedStarted.wait()
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(hasReturned.withLock { $0 } == false, "load() returned before the pixels it waits for")
+    await releaseDeveloped.open()
+    #expect(await hostView.value == .loaded(developed))
+    await canvas.value
+    #expect(await requests.values == [RAWDevelopment(), RAWDevelopment(exposureEV: 1)])
+  }
+
   @Test func `A document renders over its preview's source image`() async throws {
     let size = CGSize(width: 40, height: 20)
     let cgImage = try #require(makeImage(size: size).cgImage)
@@ -251,5 +323,15 @@ private actor Counter {
 
   func increment() {
     value += 1
+  }
+}
+
+/// Records the development of each preparation, in order.
+private actor Recorder {
+
+  private(set) var values: [RAWDevelopment?] = []
+
+  func append(_ value: RAWDevelopment?) {
+    values.append(value)
   }
 }

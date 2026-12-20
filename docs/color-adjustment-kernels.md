@@ -26,6 +26,13 @@ within half-float rounding. The working format still has to be floating point.
 
 ## SwiftPM and Xcode package integration
 
+BrightroomParametric's brush and mask shaders use the ordinary Metal build
+rules, with no Core Image compiler flags. Xcode and Swift Build compile these
+shaders into the target's `default.metallib`. For command-line builds use
+Swift Build, the default in SwiftPM 6.4. The legacy native build system
+does not process the Metal sources. Tuist compiles the shaders once
+through the target's Sources build phase.
+
 `BuildColorAdjustmentKernels` is a SwiftPM build-tool plugin attached to the
 kernel target. It invokes Xcode's Metal compiler directly through `xcrun`, with
 both shaders declared as inputs and each library declared as an output.

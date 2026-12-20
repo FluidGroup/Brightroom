@@ -1,5 +1,5 @@
 {
-  "originHash" : "9541c6deba4559d117f409051b0def4eef083b69a982baa0869241a956a5167e",
+  "originHash" : "e0545b222fac89fe2bebfc33aeb9c0b591f42e6b0192f70071153d6d36c94684",
   "pins" : [
     {
       "identity" : "reveal-sdk",
@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/VergeGroup/swift-state-graph",
       "state" : {
-        "revision" : "47e4f536c2e1ae75f00cb547934e43f3728e3bfc",
-        "version" : "0.17.0"
+        "revision" : "cd7dbe9fac6707c953b6401f43ae22baa3e3413e",
+        "version" : "1.0.2"
       }
     },
     {
@@ -24,8 +24,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/swiftlang/swift-syntax.git",
       "state" : {
-        "revision" : "4799286537280063c85a32f09884cfbca301b1a1",
-        "version" : "602.0.0"
+        "revision" : "050f1a346fbbac0ca2cfb15a95274f7bd1cf0ccf",
+        "version" : "604.0.0"
       }
     },
     {

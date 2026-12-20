@@ -68,7 +68,7 @@ This is a deliberate source and pixel compatibility break:
   `overridingSupportedFeatures(with:)` factory in favor of typed setup.
 - `ColorMixerFeature.RenderKey` describes bands, not implementation choice;
   its semantic version is 3. Persist authored values, not this render key.
-- GradingKit's `lightroomAmount:` initializers on Saturation, Highlights and
+- GradingKit's `lightroomAmount:` initializers on Contrast, Saturation, Highlights and
   Shadows only convert units. They do **not** install a renderer.
 - `.standard` now means lightweight processing, not the previous calibrated
   output. Use an explicit GradingKit configuration for the moved calculations.
@@ -86,7 +86,10 @@ All listed slots are typed and independently replaceable.
 | Feature / authored units | Brightroom standard | GradingKit installer |
 | --- | --- | --- |
 | Exposure / EV, zero neutral | Core Image exposure | Experimental gain/shoulder |
+| Contrast / normalized offset, zero neutral | Core Image contrast at 1 + offset | Image-dependent SDR contrast curve |
 | Vibrance / signed −100…100 | Core Image vibrance | Measured SDR RGB response |
+| ParametricCurve / four signed −100…100 amounts and three splits in percent | Weighted shadow and highlight changes followed by darks and lights in Display P3 | Fitted SDR curve in ROMM RGB |
+| ColorCalibration / three primary hue and saturation pairs and shadow tint, all −100…100 | Display P3 channel differences and shadow tint | Calibrated primary transform for developed RGB. Shadow tint is effectively neutral in this model. |
 | Saturation / normalized offset, zero neutral | Core Image saturation | Measured RGB response atlas |
 | Highlights / normalized recovery; Shadows / normalized lift | Core Image highlight/shadow controls | Measured spatial responses |
 | HighlightsShadows / two signed −100…100 amounts | Shadows then Highlights | Original calibrated coupling and spatial responses |
@@ -99,11 +102,28 @@ All listed slots are typed and independently replaceable.
 | Grain / amount, EffectRadius, roughness, seed | Lightweight deterministic grain | Not installed; host may register its own |
 | Grain.CameraRaw / amount, size, roughness, seed | Lightweight grain with pixel-scale size | Measured Camera Raw grain mapping |
 
-All other types retain their existing standard evaluation: contrast, white
-balance, curves, vignette, geometry, masks and custom Feature bodies are not
-newly replaced. Lightroom Parametric Curve and Color Calibration
-primaries/Shadow Tint still have no corresponding authored types here. This
-boundary does not claim full Lightroom control coverage or fidelity.
+The two new features can be placed anywhere in a host's feature body or in
+`ImageEditorFeature.Effects.custom`. They operate on the developed image.
+For example, a host can apply primary corrections before the curve.
+
+```swift
+struct ColorEdit: Feature, Equatable {
+  var calibration = ColorCalibrationFeature(red: .init(hue: 12), blue: .init(saturation: -20))
+  var curve = ParametricCurveFeature(shadows: 15, darks: -10, lights: 20, highlights: -12)
+
+  var body: some Feature {
+    calibration
+    curve
+  }
+}
+```
+
+The curve splits default to 25, 50 and 75 percent. Use
+`ParametricCurveFeature.Splits(shadow:midtone:highlight:)` to move them together.
+The initializer rejects unordered positions and regions narrower than one
+percentage point. A split change with four zero amounts bypasses rendering.
+Point curves, scene-linear tone curves, white balance, contrast, vignette,
+geometry and masks retain their existing evaluation.
 
 ## Routes and caches
 
