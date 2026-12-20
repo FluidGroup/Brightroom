@@ -90,7 +90,7 @@ open Dev/Brightroom.xcodeproj
      - `Shared/`: public SwiftUI entry points and their availability,
        `ImageEditorFeature` and `ImageEditorDocument`, canvas geometry,
        navigation and rendering, and platform-neutral components.
-       `Shared/Components/` holds `PreviewSourceReader`
+       `Shared/Components/` holds `PreviewSourceReader` and the analysis tools `OutputAnalysis` and `GrayPoint`
      - `iOS/`: the UIKit canvas and its SwiftUI bridge, crop and brush
        interactions, and the built-in editor screen and controls
      - `macOS/`: the AppKit canvas and its SwiftUI bridge, including mouse,
@@ -169,7 +169,9 @@ The project uses swift-state-graph for observable state. When modifying state-re
    `ImageEditorFeature.Effects` (its `body` order is the evaluation order),
    and the same parameter, in that order, to the initializer that takes every
    member; add an `ImageEditor.Adjustment` case to give it a control in iOS's
-   Adjust mode. An effect the output frame decides (one that reads its input
+   Adjust mode. A member evaluated before `whiteBalance` also joins
+   `GrayPoint.effectsBeforeWhiteBalance(_:)`, which a test checks against the
+   body. An effect the output frame decides (one that reads its input
    extent, like the vignette) is instead a top-level optional member of
    `ImageEditorFeature` after `crop`, which the canvas draws with its
    post-crop pass (`docs/vision-of-editing.md`, "Decided Semantics"). A
@@ -246,7 +248,7 @@ The project uses swift-state-graph for observable state. When modifying state-re
 - Parametric tests are in `Tests/BrightroomParametricTests/`
 - Document tests (`EditingDocument`, its history, `SourceImage`, and the
   ImageEditor document flows) are in `Tests/BrightroomEngineDocumentTests/`
-- Document tests also cover effects and adjustment mapping
+- Document tests also cover effects and adjustment mapping and the public analysis API
 - Canvas tests (`CanvasNavigation`, the zoom report (`CanvasZoomTests`), the
   canvas's shared render path, and on macOS the AppKit canvas, its hosting
   and its reports) are in `Tests/BrightroomCanvasTests/`.
@@ -295,7 +297,8 @@ xcodebuild -scheme Brightroom-Package test -destination 'platform=macOS' \
 - **ParametricMacDemo**: `Dev/ParametricMacDemo/` - the parametric engine on
   macOS, and a canvas screen built from the public API as a host builds an
   editor: `ImageEditorCanvas` as a viewer over a `PreviewSourceReader`'s
-  loader, zoomed from the window's toolbar through `ImageEditorCanvasReader`
+  loader, zoomed from the window's toolbar through `ImageEditorCanvasReader`,
+  with a histogram and the color under the pointer from `OutputAnalysis`
   (`-startScreen canvas` opens that screen at launch)
 
 ## Common Tasks
