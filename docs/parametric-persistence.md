@@ -120,6 +120,8 @@ It uses only the public API.
 | `CropFeature` | `rect` (the selection after straightening and before the output quarter turn; y-up, relative to the crop's input origin), `quarterTurn.rawValue`, `straightenRadians` | `QuarterTurn(rawValue:)`, `CropFeature(rect:quarterTurn:straightenRadians:)`, then call `validate()` |
 | `ColorCubeFeature` | a reference to your asset, `intensity` | load the cube, set `intensity`, then call `validate()` |
 | `ToneCurveFeature` | each channel's points in order (`input`, `output`), `ToneCurveFeature.semanticVersion` | `ToneCurve.Point(input:output:)`, `ToneCurve(validating:)` |
+| `ParametricCurveFeature` | `shadows`, `darks`, `lights`, `highlights` and the three split percentages | `ParametricCurveFeature.Splits(shadow:midtone:highlight:)`, then `init(validatingShadows:darks:lights:highlights:splits:)` |
+| `ColorCalibrationFeature` | `hue` and `saturation` for each of `red`, `green`, `blue`, plus `shadowTint` | `ColorCalibrationFeature.Primary(validatingHue:saturation:)`, then `init(validatingRed:green:blue:shadowTint:)` |
 | `ColorMixerFeature` | `hue`, `saturation`, `luminance` for all eight bands | `ColorMixerFeature.BandCorrection(validatingHue:saturation:luminance:)` |
 | `GaussianBlurFeature`, `SharpenFeature`, `UnsharpMaskFeature` | the radius's unit (`absolute` or `proportional`) and number; `intensity` for sharpen and unsharp mask | `EffectRadius(validatingAbsolute:)`, `EffectRadius(validatingProportional:)`, then the feature's initializer |
 | `FilterFeature` | `name`, `id`, and its effects | the same conversion for each effect, wrapped in `AnyImageEffect`; read each stored effect through `base` |

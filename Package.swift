@@ -16,10 +16,9 @@ let package = Package(
     .package(url: "https://github.com/VergeGroup/swift-state-graph", from: "1.0.2"),
   ],
   targets: [
-    // SwiftPM compiles the target's `.metal` sources into its default
-    // library without a resource declaration. Declaring them as resources
-    // makes Tuist's package integration compile each one twice, which Xcode
-    // rejects as duplicate tasks.
+    // Xcode and Swift Build compile these shaders automatically. Explicit
+    // resources would also put them in Tuist's Resources phase, compiling
+    // them twice.
     .target(
       name: "BrightroomParametric",
       dependencies: ["BrightroomColorAdjustmentKernels"],

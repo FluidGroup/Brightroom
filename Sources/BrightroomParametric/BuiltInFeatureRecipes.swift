@@ -143,7 +143,11 @@ extension BrightnessFeature {
 extension ContrastFeature {
 
   public func apply(to image: CIImage, context: FeatureEvaluationContext) throws -> CIImage {
-    image.applyingFilter(
+    guard value != 0 else { return image }
+    if let output = try context.adjustmentRendering.apply(self, to: image, context: context) {
+      return output
+    }
+    return image.applyingFilter(
       "CIColorControls",
       parameters: [kCIInputContrastKey: 1 + value]
     )

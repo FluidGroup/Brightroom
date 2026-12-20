@@ -19,6 +19,8 @@ struct ColorAdjustmentContextTests {
 
   enum Effect: String, CaseIterable, CustomTestStringConvertible {
     case toneCurve
+    case parametricCurve
+    case colorCalibration
     case colorMixer
     case colorGrading
 
@@ -27,6 +29,10 @@ struct ColorAdjustmentContextTests {
     func feature() -> AnyImageEffect {
       switch self {
       case .toneCurve: AnyImageEffect(RenderingFixtures.makeToneCurve())
+      case .parametricCurve: AnyImageEffect(ParametricCurveFeature(
+        shadows: -25, darks: 50, lights: 35, highlights: -20))
+      case .colorCalibration: AnyImageEffect(ColorCalibrationFeature(
+        red: .init(hue: 50), blue: .init(saturation: -55), shadowTint: 12))
       case .colorMixer: AnyImageEffect(ColorAdjustmentContextTests.mixer)
       case .colorGrading: AnyImageEffect(ColorGradingFeature(
         shadows: .init(hue: 220, saturation: 25),
