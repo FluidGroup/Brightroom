@@ -43,7 +43,7 @@ struct CanvasNavigationMotionTests {
   ) -> CanvasNavigation {
     var model = CanvasNavigation(contentSize: content, canvasSize: canvas)
     model.handle(
-      .zoomStep(factor: 2, anchor: CGPoint(x: canvas.width / 2, y: canvas.height / 2)),
+      .zoom(by: 2, anchor: CGPoint(x: canvas.width / 2, y: canvas.height / 2)),
       at: 0
     )
     model.handle(.scroll(translation: .zero, source: .gesture), at: 0)
@@ -1781,7 +1781,7 @@ struct CanvasNavigationMotionTests {
   @Test("Momentum is dropped after a zoom")
   func momentumDroppedAfterZoom() {
     var model = makeZoomedModel()
-    model.handle(.zoomStep(factor: 1.5, anchor: Self.canvasCenter), at: 1)
+    model.handle(.zoom(by: 1.5, anchor: Self.canvasCenter), at: 1)
     let zoomed = model.position
     model.handle(.scroll(translation: CGSize(width: 50, height: 50), source: .momentum), at: 1.01)
     #expect(model.position == zoomed)
@@ -2436,7 +2436,7 @@ struct CanvasNavigationMotionTests {
   @Test("A zoom that settles keeps the content under the pinch in place")
   func zoomSettleKeepsAnchor() throws {
     var model = makeZoomedModel()
-    model.handle(.zoomStep(factor: 100, anchor: Self.canvasCenter), at: 0)
+    model.handle(.zoom(by: 100, anchor: Self.canvasCenter), at: 0)
     #expect(isClose(model.position.scale, 1.6))
 
     let anchor = CGPoint(x: 600, y: 300)
@@ -2460,7 +2460,7 @@ struct CanvasNavigationMotionTests {
   @Test("A second end of the gesture leaves a settling zoom alone")
   func secondEndLeavesZoomSettle() {
     var model = makeZoomedModel()
-    model.handle(.zoomStep(factor: 100, anchor: Self.canvasCenter), at: 0)
+    model.handle(.zoom(by: 100, anchor: Self.canvasCenter), at: 0)
     model.handle(.magnify(factor: 1.5, anchor: Self.canvasCenter), at: 1)
     model.handle(.gestureEnded(velocity: nil), at: 1.01)
     var reference = model
@@ -2477,7 +2477,7 @@ struct CanvasNavigationMotionTests {
   @Test("A wheel that stops a settling zoom puts it at its limit")
   func wheelStopsSettlingZoomAtLimit() {
     var model = makeZoomedModel()
-    model.handle(.zoomStep(factor: 100, anchor: Self.canvasCenter), at: 0)
+    model.handle(.zoom(by: 100, anchor: Self.canvasCenter), at: 0)
     model.handle(.magnify(factor: 1.5, anchor: Self.canvasCenter), at: 1)
     model.handle(.gestureEnded(velocity: nil), at: 1.01)
     model.advance(to: 1.05)
@@ -2543,7 +2543,7 @@ struct CanvasNavigationMotionTests {
     #expect(model.position == before)
     #expect(model.isMoving == false)
 
-    model.handle(.zoomStep(factor: 2, anchor: CGPoint(x: CGFloat.infinity, y: 0)), at: 2)
+    model.handle(.zoom(by: 2, anchor: CGPoint(x: CGFloat.infinity, y: 0)), at: 2)
     #expect(model.position == before)
 
     model.handle(.toggleZoom(anchor: CGPoint(x: CGFloat.nan, y: CGFloat.nan)), at: 3)

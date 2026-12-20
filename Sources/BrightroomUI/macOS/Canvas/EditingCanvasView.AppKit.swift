@@ -504,7 +504,7 @@ final class EditingCanvasView: NSView, ViewportDisplayLinkOwner {
     let factor = exp(event.magnification)
     let time = inputTime(of: event)
     if event.phase.isEmpty {
-      handle(.zoomStep(factor: factor, anchor: anchor), at: time)
+      handle(.zoom(by: factor, anchor: anchor), at: time)
     } else if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
       isMagnifying = false
       handle(.gestureEnded(velocity: nil), at: time)
@@ -757,7 +757,7 @@ final class EditingCanvasView: NSView, ViewportDisplayLinkOwner {
   }
 
   private func zoom(to scale: CGFloat, animated: Bool) {
-    handle(.zoom(scale: scale, anchor: nil, animated: animated), at: CACurrentMediaTime())
+    handle(.zoom(to: scale, anchor: nil, animated: animated), at: CACurrentMediaTime())
     // Drawn now, so a zoom that applies at once (the slider's, or any
     // command without animation) reaches the host before the command
     // returns, and a control that set the zoom never snaps back. An animated
@@ -896,8 +896,8 @@ final class EditingCanvasView: NSView, ViewportDisplayLinkOwner {
       : event.scrollingDeltaY
     let rate = event.hasPreciseScrollingDeltas ? Self.preciseZoomRate : Self.lineZoomRate
     handle(
-      .zoomStep(
-        factor: exp(deviceDelta * rate),
+      .zoom(
+        by: exp(deviceDelta * rate),
         anchor: convert(event.locationInWindow, from: nil)
       ),
       at: inputTime(of: event)

@@ -126,18 +126,29 @@ struct CanvasNavigation: Equatable, Sendable {
     ///   before they lifted and after a gesture that pinched, and slows it
     ///   as the rubber band does past a limit.
     case gestureEnded(velocity: CGSize?)
-    /// A stepped zoom, such as a mouse wheel with a modifier key: it stops at
-    /// a zoom limit and needs no end.
-    case zoomStep(factor: CGFloat, anchor: CGPoint)
-    /// Switches between the fit and a closer look at `anchor`, with the
-    /// settle spring. It takes over a running motion from what is shown,
-    /// keeping its velocity, and stops momentum.
-    case toggleZoom(anchor: CGPoint)
-    /// Zooms to `scale`, clamped to the limits, keeping the content under
-    /// `anchor` in place as far as the limits allow (the canvas centre when
-    /// nil): with the settle spring when `animated` and `animates` allow, as
-    /// `toggleZoom` does, and at once otherwise. Stops momentum.
-    case zoom(scale: CGFloat, anchor: CGPoint?, animated: Bool)
+    case zoom(Zoom, anchor: CGPoint?)
+
+    enum Zoom: Equatable, Sendable {
+      case by(CGFloat)
+      case to(CGFloat, animated: Bool)
+      case toggle
+    }
+
+    /// Multiplies the displayed scale by `factor` immediately, as for a mouse wheel.
+    static func zoom(by factor: CGFloat, anchor: CGPoint) -> Self {
+      .zoom(.by(factor), anchor: anchor)
+    }
+
+    /// Zooms to an absolute scale about `anchor` or the canvas centre when nil.
+    /// An animated zoom continues the running motion with its current velocity.
+    static func zoom(to scale: CGFloat, anchor: CGPoint?, animated: Bool) -> Self {
+      .zoom(.to(scale, animated: animated), anchor: anchor)
+    }
+
+    /// Switches between the fit and a closer look at `anchor` with the settle spring.
+    static func toggleZoom(anchor: CGPoint) -> Self {
+      .zoom(.toggle, anchor: anchor)
+    }
   }
 
   /// The largest zoom, as a multiple of the fit.
@@ -435,57 +446,33 @@ struct CanvasNavigation: Equatable, Sendable {
       )
       tracked.center = trackedPosition(showing: position).center
 
-    case let .zoomStep(factor, anchor):
-      interrupt()
-      ignoresMomentum = PerAxis(true)
-      forgetVelocity()
-      let range = scaleRange
-      guard
-        factor.isFinite, factor > 0, anchor.x.isFinite, anchor.y.isFinite,
-        range.lowerBound > 0
-      else {
-        return
-      }
-      let scale = min(max(position.scale * factor, range.lowerBound), range.upperBound)
-      position = Position(
-        scale: scale,
-        center: restingCenter(center(keeping: anchor, atScale: scale), scale: scale)
-      )
-      tracked = position
-
-    case let .toggleZoom(anchor):
+    case let .zoom(request, anchor):
       let running = motion
       interrupt()
       ignoresMomentum = PerAxis(true)
       forgetVelocity()
-      let range = scaleRange
-      guard anchor.x.isFinite, anchor.y.isFinite, range.lowerBound > 0 else { return }
-      let scale = isFitted
-        ? min(range.lowerBound * Self.toggledZoomFactor, range.upperBound)
-        : range.lowerBound
-      startZoomMotion(
-        to: Position(
-          scale: scale,
-          center: restingCenter(center(keeping: anchor, atScale: scale), scale: scale)
-        ),
-        continuing: running,
-        at: now
-      )
 
-    case let .zoom(scale, anchor, animated):
-      let running = motion
-      interrupt()
-      ignoresMomentum = PerAxis(true)
-      forgetVelocity()
       let range = scaleRange
       let anchor = anchor ?? CGPoint(x: canvasSize.width / 2, y: canvasSize.height / 2)
-      guard
-        scale.isFinite, scale > 0, anchor.x.isFinite, anchor.y.isFinite,
-        range.lowerBound > 0
-      else {
-        return
+      guard anchor.x.isFinite, anchor.y.isFinite, range.lowerBound > 0 else { return }
+
+      let requestedScale: CGFloat
+      let animated: Bool
+      switch request {
+      case .by(let factor):
+        guard factor.isFinite, factor > 0 else { return }
+        requestedScale = position.scale * factor
+        animated = false
+      case let .to(scale, shouldAnimate):
+        guard scale.isFinite, scale > 0 else { return }
+        requestedScale = scale
+        animated = shouldAnimate
+      case .toggle:
+        requestedScale = isFitted ? range.lowerBound * Self.toggledZoomFactor : range.lowerBound
+        animated = true
       }
-      let scale = min(max(scale, range.lowerBound), range.upperBound)
+
+      let scale = min(max(requestedScale, range.lowerBound), range.upperBound)
       let target = Position(
         scale: scale,
         center: restingCenter(center(keeping: anchor, atScale: scale), scale: scale)
