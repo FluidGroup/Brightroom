@@ -18,7 +18,7 @@ let package = Package(
   targets: [
     // Xcode and Swift Build compile these shaders automatically. Explicit
     // resources would also put them in Tuist's Resources phase, compiling
-    // them twice. The plugin only handles the older SwiftPM command line.
+    // them twice.
     .target(
       name: "BrightroomParametric",
       dependencies: ["BrightroomColorAdjustmentKernels"],
@@ -26,8 +26,7 @@ let package = Package(
         // Included by the compiled `.metal` sources; not a standalone package
         // input.
         "BrushStampFalloff.metalh"
-      ],
-      plugins: [.plugin(name: "BuildMaskKernels")]
+      ]
     ),
     // General Core Image kernels require different Metal flags from the
     // stitchable and live brush shaders in BrightroomParametric.
@@ -68,10 +67,6 @@ let package = Package(
     .testTarget(
       name: "BrightroomCanvasTests",
       dependencies: ["BrightroomEngine", "BrightroomUI", "BrightroomParametric"]
-    ),
-    .plugin(
-      name: "BuildMaskKernels",
-      capability: .buildTool()
     ),
     .plugin(
       name: "BuildColorAdjustmentKernels",
