@@ -354,33 +354,21 @@ struct AppKitCanvasHostingTests {
   }
 
   @Test
-  func `An editor's failure message replaces the canvas's own when the image cannot be loaded`() async throws {
+  func `A shared loader that fails shows the canvas load failure view`() async throws {
     let document = try Self.makeDocument()
     // A preparation that fails, as it does for pixels that cannot be decoded.
     let loader = PreviewSourceLoader(source: document.source) { _ in nil }
     await loader.load()
     try #require(loader.phase == .failed)
-    let message = "Das Bild konnte nicht geladen werden"
 
-    // SwiftUI draws text without AppKit views, so the canvas is rendered
-    // offscreen and compared with the failure view it should show.
     let shown = try Self.pixels(
-      ImageEditorCanvas(
-        document: .constant(document),
-        displayedFeature: nil,
-        previewSourceLoader: loader,
-        failureMessage: message
-      )
+      ImageEditorCanvas(document: .constant(document), previewSourceLoader: loader)
     )
-    let own = try Self.pixels(
-      ImageEditorCanvas(document: .constant(document), displayedFeature: nil, previewSourceLoader: loader)
+    let expected = try Self.pixels(
+      ContentUnavailableView("The image could not be loaded", systemImage: "exclamationmark.triangle")
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     )
-    let expectedShown = try Self.pixels(Self.failureView(message))
-    let expectedOwn = try Self.pixels(Self.failureView("The image could not be loaded"))
-
-    #expect(shown == expectedShown)
-    #expect(own == expectedOwn)
-    #expect(shown != own)
+    #expect(shown == expected)
   }
 
   // MARK: - Reader and proxy
@@ -583,12 +571,6 @@ struct AppKitCanvasHostingTests {
     window.orderOut(nil)
     window.contentView = nil
     window.close()
-  }
-
-  /// What the canvas shows when the image cannot be loaded, with `message`.
-  private static func failureView(_ message: String) -> some View {
-    ContentUnavailableView(message, systemImage: "exclamationmark.triangle")
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
   /// The pixels SwiftUI renders offscreen for `view` in a 300-point square.

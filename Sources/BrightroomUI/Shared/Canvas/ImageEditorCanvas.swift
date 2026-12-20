@@ -106,10 +106,6 @@ public struct ImageEditorCanvas: View {
   /// editing target edits taken from the document (`drawnFeature`).
   private var displayedFeature: ImageEditorFeature?
 
-  /// The message a built-in editor shows when the image's pixels cannot be
-  /// decoded; nil shows the canvas's own.
-  private var failureMessage: String?
-
   private var straightenAngleInput = StraightenAngleInput(angle: nil, isEditing: false)
   private var lockedAspectRatioInput: AspectRatio?
 
@@ -195,7 +191,6 @@ public struct ImageEditorCanvas: View {
     self.document = document
     self.previewSourceLoader = previewSourceLoader
     self.displayedFeature = nil
-    self.failureMessage = nil
     self.areAnimationsEnabled = areAnimationsEnabled
     self.contentInsets = contentInsets
     self.cropInsideOverlay = { AnyView(cropInsideOverlay($0)) }
@@ -247,7 +242,6 @@ public struct ImageEditorCanvas: View {
     self.document = document
     self.previewSourceLoader = previewSourceLoader
     self.displayedFeature = nil
-    self.failureMessage = nil
     self.areAnimationsEnabled = areAnimationsEnabled
     self.contentInsets = contentInsets
   }
@@ -257,17 +251,13 @@ public struct ImageEditorCanvas: View {
   ///
   /// - Parameters:
   ///   - displayedFeature: Drawn as `displayedFeature(_:)` draws it.
-  ///   - failureMessage: Shown in place of the canvas's own message when the
-  ///     image's pixels cannot be decoded: the editor's localized string.
   init(
     document: Binding<ImageEditorDocument>,
     displayedFeature: ImageEditorFeature?,
-    previewSourceLoader: PreviewSourceLoader,
-    failureMessage: String? = nil
+    previewSourceLoader: PreviewSourceLoader
   ) {
     self.init(document: document, previewSourceLoader: previewSourceLoader)
     self.displayedFeature = displayedFeature
-    self.failureMessage = failureMessage
   }
 
   /// What the canvas draws: `displayedFeature` with the member that
@@ -363,9 +353,12 @@ public struct ImageEditorCanvas: View {
         #endif
       case .failed:
         // Nothing to edit; the host's own controls stay the way out.
-        failureView
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
-          .transition(.opacity.animation(.smooth))
+        ContentUnavailableView(
+          "The image could not be loaded",
+          systemImage: "exclamationmark.triangle"
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .transition(.opacity.animation(.smooth))
       case .idle, .loading:
         ProgressView()
           .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -374,19 +367,6 @@ public struct ImageEditorCanvas: View {
     }
     .task {
       await previewSourceLoader.load()
-    }
-  }
-
-  /// The built-in editor's failure message, or the canvas's own.
-  @ViewBuilder
-  private var failureView: some View {
-    if let failureMessage {
-      ContentUnavailableView(failureMessage, systemImage: "exclamationmark.triangle")
-    } else {
-      ContentUnavailableView(
-        "The image could not be loaded",
-        systemImage: "exclamationmark.triangle"
-      )
     }
   }
 

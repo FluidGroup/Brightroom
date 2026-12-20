@@ -146,7 +146,6 @@ struct ImageEditorContent: View {
               document: canvasDocumentBinding,
               displayedFeature: displayedFeature,
               previewSourceLoader: previewSourceLoader,
-              failureMessage: localizedStrings.imageLoadFailed,
               mode: editingMode,
               localBlurState: localBlurState,
               straightenAngle: straightenAngle,
@@ -661,7 +660,6 @@ private struct CanvasHost: View {
   @Binding var document: ImageEditorDocument
   let displayedFeature: ImageEditorFeature
   let previewSourceLoader: PreviewSourceLoader
-  let failureMessage: String
   let mode: ImageEditor.Mode
   let localBlurState: LocalBlurState
   let straightenAngle: Angle?
@@ -674,8 +672,7 @@ private struct CanvasHost: View {
     ImageEditorCanvas(
       document: $document,
       displayedFeature: displayedFeature,
-      previewSourceLoader: previewSourceLoader,
-      failureMessage: failureMessage
+      previewSourceLoader: previewSourceLoader
     )
     .cropGuideDisabled(mode != .crop)
     .straightenAngle(straightenAngle, isEditing: isStraightening)

@@ -952,7 +952,6 @@ over an `EditingStack`.
 | `button_done_title`, `button_cancel_title`, `button_reset_title` | `done`, `cancel`, `reset` |
 | `button_aspectratio_original`, `button_aspectratio_freeform`, `button_aspectratio_square` | `originalAspectRatio`, `freeformAspectRatio`, `squareAspectRatio` |
 | `button_filter_original` | `originalFilter` |
-| (new) | `imageLoadFailed`, shown in place of the image when its pixels cannot be decoded. The editor shows it as given; 6.0 and 6.1 showed the canvas's own message, which SwiftUI looked up in your app's strings as a key, so set `imageLoadFailed` to keep a translation. |
 | `Options.filterPresets` (default `PhotosCropDefaultFilterPresets.make()`) | `ImageEditor.Options.filters`, empty by default |
 
 The aspect ratio option is one choice, so it is a policy, and the freeform
