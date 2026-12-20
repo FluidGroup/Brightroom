@@ -48,6 +48,13 @@ public struct AdjustmentRendering: Sendable, Equatable {
     }
 
     public mutating func replace(
+      _ feature: ContrastFeature.Type,
+      with implementation: Implementation<ContrastFeature>
+    ) {
+      implementations.contrast = implementation
+    }
+
+    public mutating func replace(
       _ feature: SaturationFeature.Type,
       with implementation: Implementation<SaturationFeature>
     ) {
@@ -168,6 +175,7 @@ public struct AdjustmentRendering: Sendable, Equatable {
   fileprivate struct Implementations: Sendable {
 
     var exposure: Implementation<ExposureFeature>?
+    var contrast: Implementation<ContrastFeature>?
     var saturation: Implementation<SaturationFeature>?
     var vibrance: Implementation<VibranceFeature>?
     var parametricCurve: Implementation<ParametricCurveFeature>?
@@ -188,6 +196,7 @@ public struct AdjustmentRendering: Sendable, Equatable {
     var identity: Identity {
       let entries: [(String, Identity?)] = [
         ("ExposureFeature", exposure?.identity),
+        ("ContrastFeature", contrast?.identity),
         ("SaturationFeature", saturation?.identity),
         ("VibranceFeature", vibrance?.identity),
         ("ParametricCurveFeature", parametricCurve?.identity),
@@ -238,6 +247,14 @@ public struct AdjustmentRendering: Sendable, Equatable {
     context: FeatureEvaluationContext
   ) throws -> CIImage? {
     try implementations.exposure?.operation(feature, image, context)
+  }
+
+  package func apply(
+    _ feature: ContrastFeature,
+    to image: CIImage,
+    context: FeatureEvaluationContext
+  ) throws -> CIImage? {
+    try implementations.contrast?.operation(feature, image, context)
   }
 
   package func apply(

@@ -68,7 +68,7 @@ This is a deliberate source and pixel compatibility break:
   `overridingSupportedFeatures(with:)` factory in favor of typed setup.
 - `ColorMixerFeature.RenderKey` describes bands, not implementation choice;
   its semantic version is 3. Persist authored values, not this render key.
-- GradingKit's `lightroomAmount:` initializers on Saturation, Highlights and
+- GradingKit's `lightroomAmount:` initializers on Contrast, Saturation, Highlights and
   Shadows only convert units. They do **not** install a renderer.
 - `.standard` now means lightweight processing, not the previous calibrated
   output. Use an explicit GradingKit configuration for the moved calculations.
@@ -86,6 +86,7 @@ All listed slots are typed and independently replaceable.
 | Feature / authored units | Brightroom standard | GradingKit installer |
 | --- | --- | --- |
 | Exposure / EV, zero neutral | Core Image exposure | Experimental gain/shoulder |
+| Contrast / normalized offset, zero neutral | Core Image contrast at 1 + offset | Image-dependent SDR contrast curve |
 | Vibrance / signed −100…100 | Core Image vibrance | Measured SDR RGB response |
 | ParametricCurve / four signed −100…100 amounts and three splits in percent | Weighted shadow and highlight changes followed by darks and lights in Display P3 | Fitted SDR curve in ROMM RGB |
 | ColorCalibration / three primary hue and saturation pairs and shadow tint, all −100…100 | Display P3 channel differences and shadow tint | Calibrated primary transform for developed RGB. Shadow tint is effectively neutral in this model. |

@@ -197,8 +197,8 @@ public struct BrightnessFeature: ImageEffect, Equatable {
 /// A contrast adjustment.
 public struct ContrastFeature: ImageEffect, Equatable {
 
-  /// The contrast offset passed to `CIColorControls` as `1 + value`. `0` is
-  /// neutral.
+  /// The contrast offset. Zero is neutral. The standard implementation
+  /// passes `1 + value` to `CIColorControls`. A replacement receives the offset itself.
   public var value: Double
 
   /// Creates a contrast adjustment.
