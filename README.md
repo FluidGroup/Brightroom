@@ -18,7 +18,7 @@ Build a photo editor with the included editor UI, compose your own editing inter
 ## Features
 
 - **A ready-to-use image editor.** Crop, rotate, straighten, apply filters, adjust color, and paint a local blur with `ImageEditor`.
-- **Composable editing.** Build a custom interface around `ImageEditorCanvas`, which edits the same document as the built-in editor, with components for a histogram, filter swatches, a white-balance gray point, and color grading wheels. On macOS, build your own editor this way.
+- **Composable editing.** Build a custom interface around `ImageEditorCanvas` and share a preview source with your own views.
 - **Non-destructive documents.** An `EditingDocument` keeps the source image, the edit as a value composed from typed features, and its undo history. Undo, redo, and rendering are operations on that value.
 - **Custom effects and LUTs.** Add your own Core Image transforms or color-cube LUTs. Edits are plain Swift values, so your app decides how to save them.
 - **Metal-backed previews and export.** Work with wide-color images and export to memory or directly to JPEG, HEIF, and PNG files.
@@ -31,7 +31,7 @@ Choose the product that matches what you want to build:
 
 | Product | Purpose | Platforms |
 | --- | --- | --- |
-| `BrightroomUI` | The built-in image editor, a reusable editing canvas, and editor components for SwiftUI | iOS 17+, macOS 14+ (on macOS, the canvas as a viewer and the components; the built-in editor is iOS only, as are crop and brush editing for now) |
+| `BrightroomUI` | The built-in image editor (iOS) and a reusable editing canvas for SwiftUI | iOS 17+, macOS 14+ |
 | `BrightroomEngine` | Source images, editing documents with undo history, and rendering | iOS 17+, macOS 14+ |
 | `BrightroomParametric` | Typed features, masks, and Core Image rendering, with no third-party dependencies and no SwiftUI | iOS 17+, macOS 14+ |
 
@@ -138,15 +138,10 @@ PreviewSourceReader(source: document.source) { loader in
   // One loader per image: the canvas and the other views share its decode.
   ImageEditorCanvas(document: $document, previewSourceLoader: loader)
   if let previewSource = loader.previewSource {
-    // Histogram, filter swatches, gray point: pass previewSource.
+    // Use previewSource.image in your own views.
   }
 }
 ```
-
-- `OutputAnalysis.analyze(_:over:)` measures what the canvas shows, for a histogram and the color under the pointer.
-- `GrayPoint.solve(at:in:over:)` finds the white balance that makes an area of the picture neutral.
-- `FilterSwatch.render(_:over:pointSize:displayScale:)` renders a filter preset over the image's thumbnail, for a filter picker.
-- `ColorGradingWheel` sets the hue and saturation of one tonal range of color grading. It takes that range's correction, not the image.
 
 On macOS, BrightroomUI has no built-in editor, so this is how you build one. There the canvas is a viewer: it shows the document's output with zoom and pan, takes zoom commands through `ImageEditorCanvasReader`, and reports its zoom (`onZoomChange(_:)`) and the pixel under the pointer (`onPointerChange(_:)`). Crop and brush editing are iOS only for now.
 
@@ -217,7 +212,7 @@ open Dev/Brightroom.xcodeproj
 ```
 
 - **SwiftUIDemo** — the built-in image editor, custom canvas interfaces, image rendering, parametric features, and video processing on iOS.
-- **ParametricMacDemo** — the standalone parametric engine, and the editing canvas as a viewer with zoom controls, a histogram, and the color under the pointer, on macOS.
+- **ParametricMacDemo** — the standalone parametric engine and a macOS canvas with zoom controls.
 
 Select a scheme and a matching run destination in Xcode. To build the iOS demo from the command line:
 
