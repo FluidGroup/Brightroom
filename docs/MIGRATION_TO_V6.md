@@ -119,7 +119,7 @@ sections.
 | `CropEditingState` | Removed from the public API. Use `CropFeature`. | [CropEditingState](#cropeditingstate-is-no-longer-public) |
 | `EditingStack.CropModifier` (BrightroomEngine) | `InitialCrop` (BrightroomUI) | [InitialCrop](#initialcrop-replaces-cropmodifier) |
 | `SwiftUIMetalImageView`, `ImageDisplayBackground` | Removed; the demo app keeps its own copy | [Helpers No Longer Public](#helpers-no-longer-public) |
-| (none) | `PreviewSourceReader` | [Building Your Own Editor](#building-your-own-editor) |
+| (none) | `PreviewSourceReader`, `OutputAnalysis`, `GrayPoint` | [Building Your Own Editor](#building-your-own-editor) |
 
 ### BrightroomEngine
 
@@ -1481,6 +1481,87 @@ BrightroomUI has no built-in editor, this is how you build one.
   and `ImageEditorCanvasProxy` are available on macOS with the zoom
   commands `zoomIn()`, `zoomOut()`, `zoomToFit()`, and `zoom(toFraction:)`,
   which iOS does not have; the crop commands stay iOS only.
+- **Analysis.** Pass the feature and its loaded `PreviewSource`.
+  - `OutputAnalysis.analyze(_:over:adjustmentRendering:)` renders what the
+    canvas shows into a `Histogram` (`levels()` scales its bins for
+    drawing) and the colors `color(atOutputPoint:)` reads at a point of the
+    crop output (`outputSize`). `Histogram` and `Color` have initializers,
+    so your tests can build them;
+  - `GrayPoint.solve(at:in:over:temperatureRange:tintRange:adjustmentRendering:)`
+    returns the `WhiteBalanceFeature` that makes the area around a
+    crop-output point neutral, or a `GrayPoint.Rejection`;
+  Check that the source still matches the document before using the result.
+
+```swift
+import BrightroomEngine
+import BrightroomParametric
+import BrightroomUI
+import SwiftUI
+
+struct EditorView: View {
+  @Binding var document: ImageEditorDocument
+
+  var body: some View {
+    // One loader per image: the canvas and the other views share its decode.
+    // For another image, the content gets a new loader and fresh state.
+    PreviewSourceReader(source: document.source) { loader in
+      EditorContent(document: $document, loader: loader)
+    }
+  }
+}
+
+struct EditorContent: View {
+  @Binding var document: ImageEditorDocument
+  let loader: PreviewSourceLoader
+  // Kept per image: the canvas reports nothing while no image is shown.
+  @State private var zoom: ImageEditorCanvas.Zoom?
+
+  var body: some View {
+    ImageEditorCanvasReader { canvas in
+      VStack {
+        ImageEditorCanvas(document: $document, previewSourceLoader: loader)
+          .editingTarget(nil)
+          .onZoomChange { zoom = $0 }
+        HStack {
+          Button("Zoom to Fit") { canvas.zoomToFit() }
+            .disabled(zoom?.isFitted ?? true)
+          Button("Zoom In") { canvas.zoomIn() }
+            .disabled(zoom?.isAtMaximum ?? true)
+        }
+        if let previewSource = loader.previewSource {
+          HistogramView(feature: document.feature, previewSource: previewSource)
+        }
+      }
+    }
+  }
+}
+
+struct HistogramView: View {
+  var feature: ImageEditorFeature
+  var previewSource: PreviewSource
+  @State private var analysis: OutputAnalysis?
+
+  var body: some View {
+    // Draw `analysis?.histogram.levels()`, for example with Swift Charts.
+    Color.clear
+      .task(id: feature) {
+        // A newer feature cancels this task: the wait analyzes a slider drag
+        // once it pauses, and a cancelled task neither renders nor replaces
+        // the newer result.
+        try? await Task.sleep(for: .milliseconds(100))
+        let result = await OutputAnalysis.analyze(feature, over: previewSource)
+        if !Task.isCancelled {
+          analysis = result
+        }
+      }
+  }
+}
+```
+
+The components never write to the document, the macOS canvas writes
+nothing, and nothing in BrightroomUI registers with an `UndoManager`: write
+each completed change to the binding once, and commit or register undo steps
+as your editor decides.
 
 ## InitialCrop Replaces CropModifier
 
