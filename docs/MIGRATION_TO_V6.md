@@ -69,7 +69,10 @@ dependencies: [
 
 The requirements: iOS 17 and macOS 14 for every product, Swift 6.3 or later
 in Swift 6 language mode. On macOS, BrightroomUI has `ImageEditorCanvas` as a
-viewer; the built-in editor is iOS only. The products are the same.
+viewer with zoom commands, reports and a shared preview source
+([Building Your Own Editor](#building-your-own-editor)); the built-in editor
+is iOS only, as are crop and brush editing for now. The products are the
+same.
 
 BrightroomParametric no longer imports SwiftUI: the feature tree rows moved
 to BrightroomUI ([Debug Feature Tree](#debug-feature-tree)) and
@@ -116,13 +119,14 @@ sections.
 | `CropEditingState` | Removed from the public API. Use `CropFeature`. | [CropEditingState](#cropeditingstate-is-no-longer-public) |
 | `EditingStack.CropModifier` (BrightroomEngine) | `InitialCrop` (BrightroomUI) | [InitialCrop](#initialcrop-replaces-cropmodifier) |
 | `SwiftUIMetalImageView`, `ImageDisplayBackground` | Removed; the demo app keeps its own copy | [Helpers No Longer Public](#helpers-no-longer-public) |
+| (none) | `PreviewSourceReader` | [Building Your Own Editor](#building-your-own-editor) |
 
 ### BrightroomEngine
 
 | 5.1.1 | 6.0 | See |
 | --- | --- | --- |
 | `ImageProvider`, `ImageSource`, `ImageProviderError` | `SourceImage`, `SourceImageError` | [SourceImage](#sourceimage-replaces-imageprovider) |
-| `EditingStack` (with `Edit`, `Loaded`, `Options`, `Revision`), `EditingStackError` | Removed. Its edit and history are `EditingDocument`; its loading is `SourceImage`. | [EditingStack](#editingstack-is-removed) |
+| `EditingStack` (with `Edit`, `Loaded`, `Options`, `Revision`), `EditingStackError` | Removed. Its edit and history are `EditingDocument`; its loading is `SourceImage`, and its preview images are a `PreviewSourceLoader`'s `PreviewSource`. | [EditingStack](#editingstack-is-removed) |
 | `BrightRoomImageRenderer`, `ImageRenderer` | `EditingDocument.render(options:)` | [EditingStack](#editingstack-is-removed) |
 | `EditingFeatureTree`, `FeatureTreePoint` | Removed. Address features by member name. | [Addressing Features](#addressing-features) |
 | `PixelAspectRatio` | `AspectRatio` (BrightroomParametric) | [Aspect Ratio](#aspect-ratio) |
@@ -877,16 +881,20 @@ precondition failure), and `history.removeAll()` drops them.
 
 ### EditingStack Is Removed
 
-`EditingStack` is gone. BrightroomUI's editors prepare their preview
-themselves, with a package-internal loader that holds no edit and no history;
-apps never create one.
+`EditingStack` is gone. BrightroomUI's editors prepare their preview source
+themselves. To show the image in views of your own, a `PreviewSourceLoader`
+(BrightroomEngine) prepares it once into a `PreviewSource`, the downsampled
+editing copy and a thumbnail, and holds no edit and no history. In SwiftUI,
+`PreviewSourceReader` (BrightroomUI) keeps one loader per image, which you
+can share with the canvas
+([Building Your Own Editor](#building-your-own-editor)).
 
 | 5.1.1 | 6.0 |
 | --- | --- |
 | `EditingStack(imageProvider:options:cropModifier:)` | A `SourceImage`, then `ImageEditorDocument(source:)`, or `await ImageEditorDocument(source:initialCrop:)` for a policy-decided crop |
-| `start()`, `isLoading`, `loadedState` | None. The editor prepares its preview. To show the image yourself, use `SourceImage.makeCIImage(maxPixelSize:)`. |
+| `start()`, `isLoading`, `loadedState` | The editors prepare their own preview source. For views of your own: `PreviewSourceLoader(source:)`, `await load()`, and `phase` (`.idle`, `.loading`, `.loaded(_:)`, `.failed`), or `PreviewSourceReader` in SwiftUI. |
 | `Loaded.makeOriginalCIImage()` | `SourceImage.makeCIImage()` |
-| `Loaded.thumbnailImage`, `editingSourceImage`, `editingSourceCGImage` | `SourceImage.makeCIImage(maxPixelSize:)` |
+| `Loaded.thumbnailImage`, `editingSourceImage`, `editingSourceCGImage` | `PreviewSource.thumbnail` and `image`, from a loader's `previewSource` (`CIImage`s; the editing copy is GPU-resident when a Metal device is available), or `SourceImage.makeCIImage(maxPixelSize:)` |
 | `Loaded.currentEdit`, `EditingStack.Edit`, `featureTree`, `updateFeature(id:mutate:)`, `Edit.makeEditingDocument(orientedImageSize:)` | `document.feature`, read and written by member name |
 | `undo()`, `redo()`, `Loaded.canUndo`, `Loaded.canRedo` | `document.undo()`, `redo()`, `canUndo`, `canRedo` |
 | `commitCurrentEditIfNeeded()`, `Loaded.hasUncommittedChanges` | `document.commit()`, `hasUncommittedChanges` |
@@ -1412,6 +1420,51 @@ struct CropEditor: View {
   }
 }
 ```
+
+## Building Your Own Editor
+
+5.x kept the editor's preview inside `EditingStack` and had no macOS UI. In
+Brightroom 6 the preview source is public, and the
+canvas can use your `PreviewSourceLoader`, so an editor of your own shows the
+canvas's pixels without decoding the image again. On macOS, where
+BrightroomUI has no built-in editor, this is how you build one.
+
+- **Preview source.** `PreviewSource` (BrightroomEngine) holds a source
+  image's downsampled editing copy (`image`) and thumbnail (`thumbnail`),
+  with the `SourceImage` they come from (`source`). A
+  `PreviewSourceLoader(source:)` prepares it: `await load()` decodes the
+  image once, off the main actor, however many views call it, and `phase`
+  (`.idle`, `.loading`, `.loaded(_:)`, `.failed`) and `previewSource`
+  publish the result on the main actor. `PreviewSourceReader(source:content:)`
+  (BrightroomUI) keeps one loader per source image: when its source changes,
+  it gives its content a new loader and a new identity, so state kept inside
+  the content starts afresh for the new image.
+- **The canvas.** Both `ImageEditorCanvas` initializers take
+  `previewSourceLoader:` after `document:`. The canvas shows that loader's
+  preview source when it is of the document's image, and prepares its own
+  otherwise. It starts the loader it is given, also one that replaces
+  another, such as a new loader that retries a failed load. To show your own
+  loading and failure views in place of the canvas's, start the loader
+  yourself and show the canvas once `phase` is `.loaded`.
+  `displayedFeature(_:)` shows a feature you have not written,
+  such as a slider value in progress or the original to compare with. It
+  changes only how the members the editing target does not edit are drawn:
+  while the target is `.crop`, the canvas draws the document's crop, and
+  while it is `.localBlur`, the document's blur. Canvas changes still apply
+  to the document. This holds on macOS too, where the default target is
+  `.crop`: pass `.editingTarget(nil)` to draw the displayed feature whole.
+- **macOS.** The canvas is a viewer with zoom and pan; `.editingTarget(nil)`
+  asks for one. `onZoomChange(_:)` reports an `ImageEditorCanvas.Zoom`
+  (`scale`, `fitScale`, `maximumScale`, `displayScale`, `fraction`,
+  `isFitted`, `isAtMaximum`, `percent`, and an initializer for your tests),
+  `onPointerChange(_:)` reports the crop-output pixel under the pointer,
+  `pointSampling(_:)` turns a click into a crop-output point,
+  `fitMargin(_:)` keeps a margin around the output at the fit, and
+  `canvasAccessibilityLabel(_:)` names the canvas for VoiceOver. These
+  modifiers are unavailable on iOS. `ImageEditorCanvasReader`
+  and `ImageEditorCanvasProxy` are available on macOS with the zoom
+  commands `zoomIn()`, `zoomOut()`, `zoomToFit()`, and `zoom(toFraction:)`,
+  which iOS does not have; the crop commands stay iOS only.
 
 ## InitialCrop Replaces CropModifier
 

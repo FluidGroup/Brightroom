@@ -57,11 +57,10 @@ struct DemoRootView: View {
 }
 
 /// An `ImageEditorDocument` shown by `ImageEditorCanvas` as a viewer, with a
-/// few controls bound to the document's feature.
+/// few controls bound to the document's feature, built from the public API
+/// as a host builds its own editor on macOS.
 ///
-/// On macOS the canvas shows the document's evaluated output and zooms and
-/// pans with the trackpad or mouse; the controls change the feature, and the
-/// canvas follows.
+/// The window's toolbar zooms the canvas through an ImageEditorCanvasReader.
 struct CanvasDemoView: View {
 
   @State private var document = ImageEditorDocument(source: CanvasDemoSample.makeSourceImage())
@@ -76,10 +75,9 @@ struct CanvasDemoView: View {
 
       Divider()
 
-      ImageEditorCanvas(document: $document)
-        .editingTarget(nil)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black)
+      PreviewSourceReader(source: document.source) { loader in
+        CanvasViewer(document: $document, previewSourceLoader: loader)
+      }
     }
     .fileImporter(isPresented: $isImporting, allowedContentTypes: [.image]) { result in
       open(result)
@@ -90,7 +88,7 @@ struct CanvasDemoView: View {
     VStack(alignment: .leading, spacing: 16) {
       Text("Canvas")
         .font(.title3.bold())
-      Text("Pinch or scroll with Command to zoom; scroll to pan.")
+      Text("Pinch, scroll with Command, or use the toolbar to zoom; scroll to pan.")
         .font(.caption)
         .foregroundStyle(.secondary)
 
@@ -190,6 +188,67 @@ struct CanvasDemoView: View {
       importError = nil
     } catch {
       importError = String(describing: error)
+    }
+  }
+}
+
+/// Changing the image resets the zoom controls.
+private struct CanvasViewer: View {
+
+  @Binding private var document: ImageEditorDocument
+  private let previewSourceLoader: PreviewSourceLoader
+
+  @State private var zoom: ImageEditorCanvas.Zoom?
+
+  init(document: Binding<ImageEditorDocument>, previewSourceLoader: PreviewSourceLoader) {
+    self._document = document
+    self.previewSourceLoader = previewSourceLoader
+  }
+
+  var body: some View {
+    ImageEditorCanvasReader { canvas in
+      ImageEditorCanvas(document: $document, previewSourceLoader: previewSourceLoader)
+        .editingTarget(nil)
+        .onZoomChange { zoom = $0 }
+        .canvasAccessibilityLabel("Photo")
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black)
+        .toolbar {
+          zoomControls(canvas)
+        }
+    }
+  }
+
+  /// Zoom out, a slider from the fit to the largest zoom, zoom in, zoom to
+  /// fit, and the zoom in percent. They wait for the canvas's first report.
+  @ToolbarContentBuilder
+  private func zoomControls(_ canvas: ImageEditorCanvasProxy) -> some ToolbarContent {
+    ToolbarItemGroup {
+      Button("Zoom Out", systemImage: "minus.magnifyingglass") {
+        canvas.zoomOut()
+      }
+      .disabled(zoom?.isFitted ?? true)
+
+      // The reports move the slider, so it follows a pinch too; dragging it
+      // zooms at once.
+      Slider(value: Binding { zoom?.fraction ?? 0 } set: { canvas.zoom(toFraction: $0) }, in: 0...1)
+        .frame(width: 100)
+        .disabled(zoom == nil)
+
+      Button("Zoom In", systemImage: "plus.magnifyingglass") {
+        canvas.zoomIn()
+      }
+      .disabled(zoom?.isAtMaximum ?? true)
+
+      Button("Zoom to Fit", systemImage: "arrow.up.left.and.down.right.magnifyingglass") {
+        canvas.zoomToFit()
+      }
+      .disabled(zoom?.isFitted ?? true)
+
+      // Device pixels per pixel of the image.
+      Text(zoom?.percent.formatted(.percent) ?? "")
+        .monospacedDigit()
+        .frame(width: 48, alignment: .trailing)
     }
   }
 }

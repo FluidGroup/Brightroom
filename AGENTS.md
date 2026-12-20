@@ -4,7 +4,7 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
 
 ## Project Overview
 
-Brightroom is a composable image editor library for iOS and macOS, powered by Metal for high-performance image processing. It provides both low-level image editing capabilities and high-level UI components (on macOS, BrightroomUI has the canvas as a viewer; the built-in editor is iOS only).
+Brightroom is a composable image editor library for iOS and macOS, powered by Metal for high-performance image processing. It provides both low-level image editing capabilities and high-level UI components (on macOS, BrightroomUI has the canvas as a viewer, with zoom commands and reports; the built-in editor is iOS only, as are crop and brush editing for now).
 
 ## Build Commands
 
@@ -69,28 +69,33 @@ open Dev/Brightroom.xcodeproj
      asset), with its oriented `pixelSize`
    - `Sources/BrightroomEngine/Core/` - `EditingDocument<Content>` (the source
      image, the root feature, and its commit-style `History`;
-     `render(options:)`), and the package `PreviewSourceLoader`. The document
-     holds the edit and its history; the loader only prepares preview pixels
-     for BrightroomUI's editors: `await load()` decodes the image once, off
-     the main actor, into a `PreviewSource` (a thumbnail and the GPU-resident
-     editing source) and publishes its `phase` (`.idle`, `.loading`,
+     `render(options:)`), and `PreviewSourceLoader`. The document holds the
+     edit and its history; the loader only prepares the preview source an
+     editor's views share: `await load()` decodes the image once, off the
+     main actor, into a `PreviewSource` (a thumbnail and the GPU-resident,
+     downsampled editing copy) and publishes its `phase` (`.idle`, `.loading`,
      `.loaded`, `.failed`) on the main actor
    - `Sources/BrightroomEngine/Engine/` - internal image decoding
      (`ImageDecoding`) and the preview's GPU upload (`PreviewTextureUpload`)
    - Uses swift-state-graph for observable state (`PreviewSourceLoader.phase`)
 
 3. **BrightroomUI** - SwiftUI image editing components (UIKit internally on
-   iOS, AppKit on macOS). On macOS, `ImageEditorCanvas` shows the document's
-   evaluated output with zoom and pan; the built-in editor and crop and brush
-   editing are iOS only for now
+   iOS, AppKit on macOS). On macOS, `ImageEditorCanvas` is a viewer: it shows
+   the document's evaluated output with zoom and pan, takes zoom commands
+   through `ImageEditorCanvasReader`, reports its zoom and the pixel under
+   the pointer, and writes nothing. A host builds its own editor around it
+   with a shared preview source. The built-in `ImageEditor` is iOS only, as are crop and
+   brush editing for now
    - One SwiftPM target, with three source directories under `Sources/BrightroomUI/`:
      - `Shared/`: public SwiftUI entry points and their availability,
        `ImageEditorFeature` and `ImageEditorDocument`, canvas geometry,
-       navigation and rendering, and platform-neutral components
+       navigation and rendering, and platform-neutral components.
+       `Shared/Components/` holds `PreviewSourceReader`
      - `iOS/`: the UIKit canvas and its SwiftUI bridge, crop and brush
        interactions, and the built-in editor screen and controls
-     - `macOS/`: the AppKit canvas and its SwiftUI bridge, including mouse
-       and trackpad input
+     - `macOS/`: the AppKit canvas and its SwiftUI bridge, including mouse,
+       trackpad and keyboard input, the zoom commands and the zoom and
+       pointer reports
    - `ImageEditor` and `ImageEditorCanvas` edit an `ImageEditorDocument`
      through a binding
 
@@ -113,9 +118,14 @@ one word per concept in names and docs.
   `ImageEditorCanvas.editingTarget(_:)`, while the canvas shows the evaluated
   result (the viewing point).
 - **Chain-entry extent**: the extent proportional radii resolve against.
-- **PreviewSourceLoader** (package): per-image preview preparation owned by an
-  editor view (`PreviewSourceReader`). It holds no edit and no history. Apps
-  never create one.
+- **Preview source** (`PreviewSource`): the downsampled editing copy and
+  thumbnail of a source image that an editor shows, never stored in a
+  document. A `PreviewSourceLoader` prepares it once per open image and holds
+  no edit and no history. `PreviewSourceReader` keeps one loader per source
+  image, and gives its content a new one when its source changes; the canvas
+  takes that loader (its `previewSourceLoader:` parameter) and the
+  components take its loaded `previewSource`, so the image is decoded once.
+  All three are public: hosts build editors from them.
 
 ### Editing Engine Vision
 
@@ -187,8 +197,8 @@ The project uses swift-state-graph for observable state. When modifying state-re
   a lazy `CIImage` recipe and `render` produces pixels.
 - Code that only Brightroom's own modules or tests call is `package`, not
   `public` (`FeatureEvaluationContext.init`, `ExportRenderer.Device`,
-  `BrightroomMetalLibrary`, `PreviewSourceLoader`). Public API is what a
-  host needs.
+  `BrightroomMetalLibrary`, `CropGeometry`). Public API is what a host
+  needs.
 - Do not give new types module or history prefixes (`Parametric`,
   `PhotosCrop`, `PixelEditor`) or leading underscores.
 - "Display" is reserved for the viewport; image-space conversions say what
@@ -234,8 +244,15 @@ The project uses swift-state-graph for observable state. When modifying state-re
 - Parametric tests are in `Tests/BrightroomParametricTests/`
 - Document tests (`EditingDocument`, its history, `SourceImage`, and the
   ImageEditor document flows) are in `Tests/BrightroomEngineDocumentTests/`
-- Canvas tests (`CanvasNavigation`, the canvas's shared render path, and on
-  macOS the AppKit canvas) are in `Tests/BrightroomCanvasTests/`
+- Canvas tests (`CanvasNavigation`, the zoom report (`CanvasZoomTests`), the
+  canvas's shared render path, and on macOS the AppKit canvas, its hosting
+  and its reports) are in `Tests/BrightroomCanvasTests/`.
+  `CanvasPublicAPITests` drives the reader's zoom commands, the zoom and
+  pointer reports, point sampling and a `PreviewSourceReader` whose source
+  changes as a host does; `ImageEditorCanvasInputTests` checks with
+  internal access that a shared loader decodes once, that a loader which
+  replaces another is started and drawn, and how the displayed feature is
+  drawn
 - Focus on testing image processing logic, not UI
 - Use provided test images in Resources for consistency
 - Test files marked "Public API only" play a host app: evaluate through
@@ -273,8 +290,10 @@ xcodebuild -scheme Brightroom-Package test -destination 'platform=macOS' \
 ### Demo App
 - **SwiftUI Demo**: `Dev/Sources/SwiftUIDemo/` - SwiftUI examples and UIKit-based checks wrapped with representables
 - **ParametricMacDemo**: `Dev/ParametricMacDemo/` - the parametric engine on
-  macOS, and `ImageEditorCanvas` as a viewer (`-startScreen canvas` opens that
-  screen at launch)
+  macOS, and a canvas screen built from the public API as a host builds an
+  editor: `ImageEditorCanvas` as a viewer over a `PreviewSourceReader`'s
+  loader, zoomed from the window's toolbar through `ImageEditorCanvasReader`
+  (`-startScreen canvas` opens that screen at launch)
 
 ## Common Tasks
 
@@ -323,18 +342,27 @@ func makeEditorScreen(fileURL: URL) throws -> EditorScreen {
 ```
 
 ### Adding Custom UI Component
-1. Create component in `Sources/BrightroomUI/`
-2. Accept a `Binding<ImageEditorDocument>` (or another `EditingDocument`);
-   prepare the image for display through `PreviewSourceReader`, keyed by the
-   document's `SourceImage`, and start it with `.task { await loader.load() }`
+1. Create the component in `Sources/BrightroomUI/`: a component both
+   platforms use goes in `Shared/Components/`, and its UIKit or AppKit parts
+   in `iOS/Components/` or `macOS/Components/`
+2. Accept a `Binding<ImageEditorDocument>` (or another `EditingDocument`)
+   when it edits. Take the image's pixels from the host's
+   `PreviewSourceReader` rather than preparing them again: a view takes its
+   `PreviewSourceLoader` and starts it with
+   `.task(id: ObjectIdentifier(loader)) { await loader.load() }`, so that a
+   loader that replaces it is started too, and a computation takes the
+   loaded `PreviewSource` and documents that the feature it takes is
+   authored over `previewSource.source`. Only a view shown on its own creates
+   the reader, over the document's `SourceImage`
 3. Write each completed change to the binding's latest document once; leave
    `commit()` to the editor that owns the undo granularity
-4. Do not store edits in `PreviewSourceLoader`; it only prepares the preview
+4. Do not store edits in `PreviewSourceLoader`; it only prepares the
+   preview source
 
 ## Platform Requirements
 - iOS 17.0+ and macOS 14.0+ (BrightroomParametric, BrightroomEngine,
   BrightroomUI; `SourceImage(image:)` takes a `UIImage` and exists only where
-  UIKit does; on macOS, BrightroomUI has the canvas as a viewer and no
-  built-in editor)
+  UIKit does; on macOS, BrightroomUI has the canvas as a viewer, the preview
+  source and no built-in editor)
 - Swift 6.3+ (Swift 6 language mode)
 - Supports iPhone, iPad, and Mac
