@@ -69,7 +69,8 @@ dependencies: [
 
 The requirements: iOS 17 and macOS 14 for every product, Swift 6.3 or later
 in Swift 6 language mode. On macOS, BrightroomUI has `ImageEditorCanvas` as a
-viewer with zoom commands, reports and a shared preview source
+viewer, with zoom commands and reports, and the preview source and the
+components to build an editor around it
 ([Building Your Own Editor](#building-your-own-editor)); the built-in editor
 is iOS only, as are crop and brush editing for now. The products are the
 same.
@@ -119,7 +120,7 @@ sections.
 | `CropEditingState` | Removed from the public API. Use `CropFeature`. | [CropEditingState](#cropeditingstate-is-no-longer-public) |
 | `EditingStack.CropModifier` (BrightroomEngine) | `InitialCrop` (BrightroomUI) | [InitialCrop](#initialcrop-replaces-cropmodifier) |
 | `SwiftUIMetalImageView`, `ImageDisplayBackground` | Removed; the demo app keeps its own copy | [Helpers No Longer Public](#helpers-no-longer-public) |
-| (none) | `PreviewSourceReader`, `OutputAnalysis`, `GrayPoint` | [Building Your Own Editor](#building-your-own-editor) |
+| (none) | `PreviewSourceReader`, and the components `OutputAnalysis`, `GrayPoint`, `FilterSwatch`, and `ColorGradingWheel` | [Building Your Own Editor](#building-your-own-editor) |
 
 ### BrightroomEngine
 
@@ -1440,7 +1441,7 @@ struct CropEditor: View {
 ## Building Your Own Editor
 
 5.x kept the editor's preview inside `EditingStack` and had no macOS UI. In
-Brightroom 6 the preview source is public, and the
+Brightroom 6 the preview source and the components are public, and the
 canvas can use your `PreviewSourceLoader`, so an editor of your own shows the
 canvas's pixels without decoding the image again. On macOS, where
 BrightroomUI has no built-in editor, this is how you build one.
@@ -1481,7 +1482,9 @@ BrightroomUI has no built-in editor, this is how you build one.
   and `ImageEditorCanvasProxy` are available on macOS with the zoom
   commands `zoomIn()`, `zoomOut()`, `zoomToFit()`, and `zoom(toFraction:)`,
   which iOS does not have; the crop commands stay iOS only.
-- **Analysis.** Pass the feature and its loaded `PreviewSource`.
+- **Components.** They work on iOS and macOS. The first three take a
+  feature and the loaded `PreviewSource` the feature is authored over;
+  `ColorGradingWheel` takes the correction of one range:
   - `OutputAnalysis.analyze(_:over:adjustmentRendering:)` renders what the
     canvas shows into a `Histogram` (`levels()` scales its bins for
     drawing) and the colors `color(atOutputPoint:)` reads at a point of the
@@ -1490,7 +1493,21 @@ BrightroomUI has no built-in editor, this is how you build one.
   - `GrayPoint.solve(at:in:over:temperatureRange:tintRange:adjustmentRendering:)`
     returns the `WhiteBalanceFeature` that makes the area around a
     crop-output point neutral, or a `GrayPoint.Rejection`;
-  Check that the source still matches the document before using the result.
+  - `FilterSwatch.render(_:over:pointSize:displayScale:adjustmentRendering:)`
+    renders a `FilterFeature` over the center square of the thumbnail;
+  - `ColorGradingWheel` sets the hue and saturation of one range of a
+    `ColorGradingFeature`, reporting each operation with `onChange`, `onEnd`
+    and, for one that ends without a value, `onDeferredEnd`. Pass
+    `interaction: .pointer` on the Mac, where the wheel also takes focus and
+    the arrow keys, and your localized `rangeName`, `hueLabel` and
+    `saturationLabel` for VoiceOver.
+
+  The first three run off the main actor. Before you apply a result, check
+  that the document's `source` is still `previewSource.source`. An analysis
+  or a swatch asked for in a task that is already cancelled returns nil
+  without rendering; one that has started runs to its end, so check
+  `Task.isCancelled` before you use its result. A gray point always runs to
+  its end.
 
 ```swift
 import BrightroomEngine
@@ -1917,7 +1934,15 @@ Gaussian blur, sharpen, and unsharp mask radii share `EffectRadius`:
 and `.proportional(_:)` is a fraction of the chain-entry diagonal where 100 is
 one twentieth of it. The editor's canvas previews over a downsampled copy of
 the source and scales an absolute radius by the same factor, so a host's
-`.absolute(_:)` radius previews at the size it exports. In
+`.absolute(_:)` radius previews at the size it exports. The filter swatches
+(the editor's, and `FilterSwatch.render(_:over:pointSize:displayScale:)`)
+scale it to the swatch the same way, so an absolute radius takes the same
+share of the picture in a swatch as on the canvas. 6.0 and 6.1 evaluated a
+swatch as if its pixels were the full-resolution source's, so an absolute
+radius was applied in swatch pixels. Presets whose effects depend on the
+render scale therefore look different in a swatch than in 6.1, and as they
+look on the canvas: absolute radii, grain whatever its radius, and effects of
+your own that read `FeatureEvaluationContext.renderScale`. In
 5.1.1 both radii were plain `Double`s on different scales: a sharpen radius of
 100 and an unsharp-mask radius of 1 were each a twentieth of the diagonal. A
 5.1.1 sharpen radius keeps its look as `.proportional(v)`; multiply an

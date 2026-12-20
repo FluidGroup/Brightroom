@@ -4,7 +4,7 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
 
 ## Project Overview
 
-Brightroom is a composable image editor library for iOS and macOS, powered by Metal for high-performance image processing. It provides both low-level image editing capabilities and high-level UI components (on macOS, BrightroomUI has the canvas as a viewer, with zoom commands and reports; the built-in editor is iOS only, as are crop and brush editing for now).
+Brightroom is a composable image editor library for iOS and macOS, powered by Metal for high-performance image processing. It provides both low-level image editing capabilities and high-level UI components (on macOS, BrightroomUI has the canvas as a viewer, with zoom commands and reports, and the components a host builds its own editor from; the built-in editor is iOS only, as are crop and brush editing for now).
 
 ## Build Commands
 
@@ -84,18 +84,25 @@ open Dev/Brightroom.xcodeproj
    the document's evaluated output with zoom and pan, takes zoom commands
    through `ImageEditorCanvasReader`, reports its zoom and the pixel under
    the pointer, and writes nothing. A host builds its own editor around it
-   with a shared preview source. The built-in `ImageEditor` is iOS only, as are crop and
+   with the preview source and the components ("Building an editor on
+   macOS" below). The built-in `ImageEditor` is iOS only, as are crop and
    brush editing for now
    - One SwiftPM target, with three source directories under `Sources/BrightroomUI/`:
      - `Shared/`: public SwiftUI entry points and their availability,
        `ImageEditorFeature` and `ImageEditorDocument`, canvas geometry,
        navigation and rendering, and platform-neutral components.
-       `Shared/Components/` holds `PreviewSourceReader` and the analysis tools `OutputAnalysis` and `GrayPoint`
+       `Shared/Components/` holds `PreviewSourceReader` and the public
+       components: `OutputAnalysis` (a histogram and the color under the
+       pointer, measured on what the canvas shows), `GrayPoint` (the white
+       balance that makes an area neutral), `FilterSwatch` (a preset over the
+       thumbnail) and `ColorGradingWheel` (hue and saturation for one tonal
+       range). The iOS editor uses the swatches and the wheel too
      - `iOS/`: the UIKit canvas and its SwiftUI bridge, crop and brush
        interactions, and the built-in editor screen and controls
      - `macOS/`: the AppKit canvas and its SwiftUI bridge, including mouse,
        trackpad and keyboard input, the zoom commands and the zoom and
-       pointer reports
+       pointer reports. `macOS/Components/` holds the color grading wheel's
+       keyboard and focus ring
    - `ImageEditor` and `ImageEditorCanvas` edit an `ImageEditorDocument`
      through a binding
 
@@ -145,6 +152,14 @@ The project uses swift-state-graph for observable state. When modifying state-re
   binding once, never per gesture tick and never during a view update
 - A document compares by value; writes that leave the feature equal are
   dropped, so they add no history checkpoint
+- Controls never keep a value across time: they end their operations at the
+  mouse-up, the key-up (or when Command goes down, as AppKit then delivers
+  no key-up) or each VoiceOver step, and a deferred end (a drag that SwiftUI
+  cancels or that the control moving or disappearing cuts short, or a key
+  step that focus or the window left) carries no value: the host ends the
+  operation with the last value the control previewed, unless it ended it
+  already. `ColorGradingWheel` follows this rule (`onChange`, `onEnd`, and
+  `onDeferredEnd` for a deferred end)
 
 ## Development Guidelines
 
@@ -202,7 +217,9 @@ The project uses swift-state-graph for observable state. When modifying state-re
 - Code that only Brightroom's own modules or tests call is `package`, not
   `public` (`FeatureEvaluationContext.init`, `ExportRenderer.Device`,
   `BrightroomMetalLibrary`, `CropGeometry`). Public API is what a host
-  needs.
+  needs. Hosts build their own UI from Brightroom, so when a host's use of
+  a type is clear, make the type public rather than wrap it, as
+  `PreviewSourceLoader` and the components are.
 - Do not give new types module or history prefixes (`Parametric`,
   `PhotosCrop`, `PixelEditor`) or leading underscores.
 - "Display" is reserved for the viewport; image-space conversions say what
@@ -248,7 +265,15 @@ The project uses swift-state-graph for observable state. When modifying state-re
 - Parametric tests are in `Tests/BrightroomParametricTests/`
 - Document tests (`EditingDocument`, its history, `SourceImage`, and the
   ImageEditor document flows) are in `Tests/BrightroomEngineDocumentTests/`
-- Document tests also cover effects and adjustment mapping and the public analysis API
+- `Tests/BrightroomEngineDocumentTests/` also holds the effects' order and
+  initializers (`ImageEditorEffectsTests`), the iOS editor's adjustment
+  mapping (`ImageEditorAdjustmentMappingTests`), and the component tests:
+  `OutputAnalysisTests`, `GrayPointTests` (which checks
+  `GrayPoint.effectsBeforeWhiteBalance(_:)` against the body),
+  `FilterSwatchTests`, `ColorGradingWheelTests` (macOS only: the pointer,
+  the keys and the deferred ends), and `EditorComponentsPublicAPITests`,
+  which prepares one preview source with a `PreviewSourceLoader` and runs
+  the components over it as a host does
 - Canvas tests (`CanvasNavigation`, the zoom report (`CanvasZoomTests`), the
   canvas's shared render path, and on macOS the AppKit canvas, its hosting
   and its reports) are in `Tests/BrightroomCanvasTests/`.
@@ -347,6 +372,126 @@ func makeEditorScreen(fileURL: URL) throws -> EditorScreen {
 }
 ```
 
+### Building an editor on macOS
+BrightroomUI has no built-in editor on macOS. A host builds one from the
+canvas, the preview source and the components:
+
+```swift
+import BrightroomEngine
+import BrightroomParametric
+import BrightroomUI
+import SwiftUI
+
+struct EditorView: View {
+  // 1. The host owns the document, and writes and commits its changes
+  @Binding var document: ImageEditorDocument
+
+  var body: some View {
+    // 2. One loader per image: the canvas and the other views share its
+    //    decode. For another image the reader gives its content a new loader
+    //    and a new identity, so the content's state starts afresh
+    PreviewSourceReader(source: document.source) { loader in
+      EditorContent(document: $document, loader: loader)
+    }
+  }
+}
+
+struct EditorContent: View {
+  @Binding var document: ImageEditorDocument
+  let loader: PreviewSourceLoader
+  @State private var zoom: ImageEditorCanvas.Zoom?
+
+  var body: some View {
+    // 3. The proxy sends zoom commands to the canvas inside the reader
+    ImageEditorCanvasReader { canvas in
+      VStack {
+        ImageEditorCanvas(document: $document, previewSourceLoader: loader)
+          .editingTarget(nil)
+          .onZoomChange { zoom = $0 }
+        HStack {
+          Button("Zoom to Fit") { canvas.zoomToFit() }
+            .disabled(zoom?.isFitted ?? true)
+          Button("Zoom In") { canvas.zoomIn() }
+            .disabled(zoom?.isAtMaximum ?? true)
+        }
+        // 4. The components take the loaded preview source
+        if let previewSource = loader.previewSource {
+          HistogramView(feature: document.feature, previewSource: previewSource)
+        }
+      }
+    }
+  }
+}
+
+struct HistogramView: View {
+  var feature: ImageEditorFeature
+  var previewSource: PreviewSource
+  @State private var analysis: OutputAnalysis?
+
+  var body: some View {
+    // Draw `analysis?.histogram.levels()`, for example with Swift Charts
+    Color.clear
+      .task(id: feature) {
+        // A newer feature cancels this task: the wait analyzes a slider drag
+        // once it pauses, and a cancelled task neither renders nor replaces
+        // the newer result
+        try? await Task.sleep(for: .milliseconds(100))
+        let result = await OutputAnalysis.analyze(feature, over: previewSource)
+        if !Task.isCancelled {
+          analysis = result
+        }
+      }
+  }
+}
+```
+
+- The reader keeps one `PreviewSourceLoader` per source image. The canvas
+  starts the loader it is given, also one that replaces another, such as a
+  retry after a failed load; a view shown without a canvas starts it with
+  `.task { await loader.load() }`. `loader.previewSource` is nil until it is
+  loaded; `loader.phase` also tells loading from failure. To show your own
+  loading and failure views in place of the canvas's, start the loader
+  yourself and show the canvas once `loader.phase` is `.loaded`
+- `OutputAnalysis.analyze(_:over:)` (a histogram, and the color at the
+  point `onPointerChange(_:)` reports), `GrayPoint.solve(at:in:over:)` (the
+  white balance that makes the area around a point `pointSampling(_:)`
+  reports neutral) and
+  `FilterSwatch.render(_:over:pointSize:displayScale:)` (a preset over the
+  thumbnail) take a feature and the `PreviewSource` it is authored over,
+  and run off the main actor: before applying a result, check that the
+  document's `source` is still `previewSource.source`. An analysis or a
+  swatch asked for in a task that is already cancelled returns nil without
+  rendering; one that has started runs to its end, so check
+  `Task.isCancelled` before using its result. A gray point always runs to
+  its end. `ColorGradingWheel` takes one range's correction: pass
+  `interaction: .pointer` on the Mac, for the pointer and the arrow keys,
+  and localized `rangeName`, `hueLabel` and `saturationLabel`
+- The macOS canvas is a viewer: `.editingTarget(nil)` asks for one and
+  keeps meaning a viewer when crop editing comes to macOS. It reports its
+  zoom (`onZoomChange(_:)`, an `ImageEditorCanvas.Zoom`) and the crop-output
+  pixel under the pointer (`onPointerChange(_:)`), and reports nothing while
+  no image is shown, so `EditorContent` keeps the zoom inside the reader.
+  `fitMargin(_:)` keeps a margin around the output at the fit, and
+  `canvasAccessibilityLabel(_:)` names it for VoiceOver, which reads its
+  zoom as its value
+- The proxy's zoom commands are `zoomIn()`, `zoomOut()`, `zoomToFit()` and
+  `zoom(toFraction:)`. A zoom that happens at once, such as
+  `zoom(toFraction:)`, is reported before the command returns; an animated
+  zoom is reported from the frames of its motion. The crop commands stay
+  iOS only for now
+- `displayedFeature(_:)` shows a feature the host has not written, such as
+  a slider in progress or the original to compare with. It changes only how
+  the members the editing target does not edit are drawn, never the
+  document: while the target is `.crop`, the canvas draws the document's
+  crop, and while it is `.localBlur`, the document's blur. On macOS too,
+  where the default target is `.crop`: pass `.editingTarget(nil)` to draw
+  the displayed feature whole
+- The macOS canvas and the components write nothing, and nothing in
+  BrightroomUI registers with an `UndoManager`: the host writes each
+  completed operation to the binding once (see "State Management"), and
+  registers each write with the window's `UndoManager` in the binding's
+  setter, or keeps the document in a `FileDocument`
+
 ### Adding Custom UI Component
 1. Create the component in `Sources/BrightroomUI/`: a component both
    platforms use goes in `Shared/Components/`, and its UIKit or AppKit parts
@@ -369,6 +514,6 @@ func makeEditorScreen(fileURL: URL) throws -> EditorScreen {
 - iOS 17.0+ and macOS 14.0+ (BrightroomParametric, BrightroomEngine,
   BrightroomUI; `SourceImage(image:)` takes a `UIImage` and exists only where
   UIKit does; on macOS, BrightroomUI has the canvas as a viewer, the preview
-  source and no built-in editor)
+  source and the components, and no built-in editor)
 - Swift 6.3+ (Swift 6 language mode)
 - Supports iPhone, iPad, and Mac
