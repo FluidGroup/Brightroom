@@ -886,22 +886,28 @@ final class EditingCanvasView: NSView, ViewportDisplayLinkOwner {
     }
   }
 
-  /// Zooms about the pointer for a Command-scroll. Moving the fingers or the
-  /// wheel away from the user zooms in, whatever the scroll direction setting.
+  /// Zooms about the pointer for a Command-scroll.
   private func zoom(by event: NSEvent) {
+    handle(
+      .zoom(
+        by: zoomStepFactor(of: event),
+        anchor: convert(event.locationInWindow, from: nil)
+      ),
+      at: inputTime(of: event)
+    )
+  }
+
+  /// The zoom factor of a Command-scroll event. Moving the fingers or the
+  /// wheel away from the user zooms in, whatever the scroll direction
+  /// setting.
+  func zoomStepFactor(of event: NSEvent) -> CGFloat {
     // `scrollingDeltaY` includes the natural-scrolling inversion; undo it to
     // get the direction the device moved.
     let deviceDelta = event.isDirectionInvertedFromDevice
       ? -event.scrollingDeltaY
       : event.scrollingDeltaY
     let rate = event.hasPreciseScrollingDeltas ? Self.preciseZoomRate : Self.lineZoomRate
-    handle(
-      .zoom(
-        by: exp(deviceDelta * rate),
-        anchor: convert(event.locationInWindow, from: nil)
-      ),
-      at: inputTime(of: event)
-    )
+    return exp(deviceDelta * rate)
   }
 }
 #endif
