@@ -1039,6 +1039,12 @@ How the editor writes to the binding:
   [Your own effects](#your-own-effects)).
 - `onDone` is called after the binding received the last change, so the
   document you read there is final.
+- The Warmth slider writes `effects.whiteBalance.temperature` and keeps the
+  `tint`, which the editor has no control for: at 0 it removes
+  `whiteBalance` only when the tint is 0 too, and otherwise keeps the white
+  balance at temperature 0 with its tint. 5.1.1 removed the whole
+  `TemperatureFeature` at 0, its tint included, and 6.0 and 6.1 removed the
+  whole `whiteBalance`.
 - Cancel writes back the document the editor opened with, history
   included, then calls `onCancel`. Everything written since the editor
   opened is discarded, your own writes to the binding (an undo, a redo)
@@ -1063,9 +1069,9 @@ canvas draws it inside the crop guide, centred on the guide as it moves.
 `ImageEditorFeature` (BrightroomUI) is the root feature `ImageEditor` and
 `ImageEditorCanvas` edit. It is a `Feature` and `Equatable`:
 
-- `effects: ImageEditorFeature.Effects` — the filter (`preset`) and eleven
-  adjustments, each an optional member, evaluated in declaration order, then
-  `custom`, effects of your own (see [Your own effects](#your-own-effects));
+- `effects: ImageEditorFeature.Effects` — the filter (`preset`) and seventeen
+  optional effects, evaluated in declaration order, then `custom`, effects of
+  your own (see [Your own effects](#your-own-effects));
 - `localBlur: LocalAdjustmentFeature<GaussianBlurFeature>?` — the painted blur;
 - `crop: CropFeature` — the final crop;
 - `vignette: VignetteFeature?` — the vignette, evaluated after the final crop.
@@ -1078,6 +1084,16 @@ y-down, so flip them when you convert a saved 5.x edit (see
 A new document from `ImageEditorDocument(source:)` has no effects and a crop
 that covers the whole image. To rebuild a saved edit, use
 `ImageEditorFeature(effects:localBlur:crop:vignette:)`.
+
+`Effects` evaluates its members in the order it declares them: `preset`,
+`exposure`, `brightness`, `whiteBalance`, `highlights`, `shadows`,
+`vibrance`, `saturation`, `contrast`, `blacks`, `colorGrading`, `clarity`,
+`texture`, `sharpen`, `unsharpMask`, `gaussianBlur`, `fade`, `grain`, then
+`custom`. The initializer that takes every member,
+`Effects(preset:exposure:brightness:whiteBalance:highlights:shadows:vibrance:saturation:contrast:blacks:colorGrading:clarity:texture:sharpen:unsharpMask:gaussianBlur:fade:grain:custom:)`,
+takes them in that order, and an omitted member is absent. `ImageEditor` has
+no control for `blacks`, `clarity`, `texture`, `sharpen`, `unsharpMask`, or
+`fade`: set them in code, and Reset removes them.
 
 The vignette is centred on the crop output, and its radius is half the
 output's longer side. In 5.1.1 the editor's vignette was one of the
