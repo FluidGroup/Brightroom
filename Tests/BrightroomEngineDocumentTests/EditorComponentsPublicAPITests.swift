@@ -5,7 +5,8 @@ import SwiftUI
 import Testing
 
 // Public API only: this file plays the role of a host app that builds its own
-// editor from the components. It analyses and samples one preview source.
+// editor from the components. It prepares one preview source and analyses,
+// samples and previews filters over it, as a host's views share one decode.
 // It must not need `@testable` access (the test-only image fixture is the
 // test target's own).
 import BrightroomEngine
@@ -13,7 +14,8 @@ import BrightroomParametric
 import BrightroomUI
 
 /// The editor components over one preview source: a histogram and the colour
-/// under the pointer and a gray point.
+/// under the pointer, a gray point, filter swatches and, on iOS, what VoiceOver
+/// reads of a grading wheel.
 @MainActor
 @Suite(.enabled(if: MTLCreateSystemDefaultDevice() != nil))
 struct EditorComponentsPublicAPITests {
@@ -117,27 +119,94 @@ struct EditorComponentsPublicAPITests {
     }
   }
 
+  // MARK: - Filter swatches
+
+  @Test func `A swatch is the point size times the display scale at most, in Display P3, and a preset changes it`() async throws {
+    // The thumbnail of a 64 × 48 image is the image itself, so a swatch is at most 48 pixels.
+    let previewSource = try await Self.previewSource(of: Self.image(left: (90, 90, 90), right: (90, 90, 90)))
+
+    let original = try #require(await FilterSwatch.render(nil, over: previewSource, pointSize: 20, displayScale: 2))
+    #expect(original.width == 40)
+    #expect(original.height == 40)
+    #expect(original.colorSpace?.name == CGColorSpace.displayP3)
+
+    let capped = try #require(await FilterSwatch.render(nil, over: previewSource, pointSize: 30, displayScale: 2))
+    #expect(capped.width == 48)
+    #expect(capped.height == 48)
+
+    let brighter = FilterFeature(name: "Brighter", id: "brighter", effects: [AnyImageEffect(ExposureFeature(ev: 1))])
+    let filtered = try #require(await FilterSwatch.render(brighter, over: previewSource, pointSize: 20, displayScale: 2))
+    #expect(filtered.width == 40)
+    #expect(try Self.centre(of: filtered).green > Self.centre(of: original).green)
+  }
+
   // MARK: - Cancellation
 
-  @Test func `A cancelled task gets no analysis and its gray point still solves`() async throws {
+  @Test func `A cancelled task gets no analysis and no swatch, and its gray point still solves`() async throws {
     let previewSource = try await Self.previewSource(of: Self.image(left: (140, 128, 112), right: (120, 128, 140)))
     let feature = Self.wholeImage
     let point = CGPoint(x: 16, y: 24)
     // Asked for in a task that is not cancelled, each gives a result.
     #expect(await OutputAnalysis.analyze(feature, over: previewSource) != nil)
+    #expect(await FilterSwatch.render(nil, over: previewSource, pointSize: 20, displayScale: 2) != nil)
 
     let task = Task {
       // Cancelled while it waits, as a newer value cancels a `.task(id:)`.
       try? await Task.sleep(for: .seconds(60))
       let analysis = await OutputAnalysis.analyze(feature, over: previewSource)
+      let swatch = await FilterSwatch.render(nil, over: previewSource, pointSize: 20, displayScale: 2)
       let balance = try? await GrayPoint.solve(at: point, in: feature, over: previewSource).get()
-      return (hasAnalysis: analysis != nil, hasBalance: balance != nil)
+      return (hasAnalysis: analysis != nil, hasSwatch: swatch != nil, hasBalance: balance != nil)
     }
     task.cancel()
     let results = await task.value
     #expect(results.hasAnalysis == false)
+    #expect(results.hasSwatch == false)
     #expect(results.hasBalance)
   }
+
+  // MARK: - Grading wheel
+
+  #if os(iOS)
+  // SwiftUI vends the wheel's elements to a test on iOS; on macOS it vends
+  // none in-process.
+  @Test func `VoiceOver reads a grading wheel's range name and the host's axis labels as given, and a step is an operation`() async throws {
+    @MainActor
+    final class Calls {
+      var changes: [ColorGradingFeature.Correction] = []
+      var ends: [ColorGradingFeature.Correction] = []
+    }
+    let calls = Calls()
+    let mounted = mountEditor(
+      ColorGradingWheel(
+        correction: .init(hue: 30, saturation: 40),
+        rangeName: "Schatten",
+        hueLabel: "Farbton",
+        saturationLabel: "Sättigung",
+        onChange: { calls.changes.append($0) },
+        onEnd: { calls.ends.append($0) }
+      )
+      .frame(width: 100, height: 100)
+    )
+    defer { mounted.window.isHidden = true }
+
+    try await mounted.wait(until: { mounted.element("Farbton") != nil }, "VoiceOver finds no hue slider.")
+    let hue = try #require(mounted.element("Farbton"))
+    let saturation = try #require(mounted.element("Sättigung"))
+    #expect(mounted.element("Schatten") != nil, "The wheel is not named by its range.")
+    #expect(hue.accessibilityTraits.contains(.adjustable))
+    #expect(saturation.accessibilityTraits.contains(.adjustable))
+    #expect(hue.accessibilityValue == "30")
+    #expect(saturation.accessibilityValue == "40")
+    // No label joins the range name with an axis label.
+    let labels = mounted.elements.compactMap(\.accessibilityLabel)
+    #expect(labels.filter { $0.contains("Schatten") }.allSatisfy { $0 == "Schatten" }, "\(labels)")
+
+    hue.accessibilityIncrement()
+    #expect(calls.changes == [.init(hue: 35, saturation: 40)])
+    #expect(calls.ends == [.init(hue: 35, saturation: 40)])
+  }
+  #endif
 
   // MARK: - Fixtures
 
@@ -203,5 +272,35 @@ struct EditorComponentsPublicAPITests {
     ]
     .map(abs)
     .max()!
+  }
+
+  /// The centre pixel of `image`, drawn into 8-bit Display P3.
+  private static func centre(of image: CGImage) throws -> OutputAnalysis.Color {
+    let displayP3 = try #require(CGColorSpace(name: CGColorSpace.displayP3))
+    var pixel = [UInt8](repeating: 0, count: 4)
+    try pixel.withUnsafeMutableBytes { buffer in
+      let context = try #require(
+        CGContext(
+          data: buffer.baseAddress,
+          width: 1,
+          height: 1,
+          bitsPerComponent: 8,
+          bytesPerRow: 4,
+          space: displayP3,
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )
+      )
+      // Only the centre pixel lands in the 1 × 1 context.
+      context.draw(
+        image,
+        in: CGRect(
+          x: -CGFloat(image.width / 2),
+          y: -CGFloat(image.height / 2),
+          width: CGFloat(image.width),
+          height: CGFloat(image.height)
+        )
+      )
+    }
+    return .init(red: pixel[0], green: pixel[1], blue: pixel[2])
   }
 }
