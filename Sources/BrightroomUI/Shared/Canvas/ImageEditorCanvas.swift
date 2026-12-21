@@ -155,13 +155,16 @@ public struct ImageEditorCanvas: View {
   ///   - previewSourceLoader: The loader of the document's source image that
   ///     the host shares with its other views, so the image is decoded once
   ///     (see `PreviewSourceReader`). The canvas starts the loader it is
-  ///     given. Another loader, even of the same image (to retry a failed
+  ///     given and requests the document's RAW development whenever it changes.
+  ///     Another loader, even of the same image (to retry a failed
   ///     load, say), rebuilds the canvas on it, and so does a loader passed
   ///     after the canvas prepared the image itself: pass it from the start.
   ///     With nil, or a loader of another image, which is ignored, the canvas
   ///     prepares the document's image itself. To show your own loading and
-  ///     failure views in place of the canvas's, start the loader yourself
-  ///     and show the canvas once its `phase` is `.loaded`.
+  ///     failure views in place of the canvas's, call
+  ///     `await loader.load(rawDevelopment: document.rawDevelopment)` in a task
+  ///     keyed by the loader and development outside the phase switch. Show
+  ///     the canvas once the loader's `phase` is `.loaded`.
   ///   - areAnimationsEnabled: Applied on every update.
   ///   - contentInsets: **Fixed at creation.** The canvas reads the insets,
   ///     and the layout direction that resolves their leading and trailing
@@ -211,13 +214,16 @@ public struct ImageEditorCanvas: View {
   ///   - previewSourceLoader: The loader of the document's source image that
   ///     the host shares with its other views, so the image is decoded once
   ///     (see `PreviewSourceReader`). The canvas starts the loader it is
-  ///     given. Another loader, even of the same image (to retry a failed
+  ///     given and requests the document's RAW development whenever it changes.
+  ///     Another loader, even of the same image (to retry a failed
   ///     load, say), rebuilds the canvas on it, and so does a loader passed
   ///     after the canvas prepared the image itself: pass it from the start.
   ///     With nil, or a loader of another image, which is ignored, the canvas
   ///     prepares the document's image itself. To show your own loading and
-  ///     failure views in place of the canvas's, start the loader yourself
-  ///     and show the canvas once its `phase` is `.loaded`.
+  ///     failure views in place of the canvas's, call
+  ///     `await loader.load(rawDevelopment: document.rawDevelopment)` in a task
+  ///     keyed by the loader and development outside the phase switch. Show
+  ///     the canvas once the loader's `phase` is `.loaded`.
   ///   - areAnimationsEnabled: Applied on every update. On macOS it decides
   ///     whether the zoom and pan motions that start animate. When it is
   ///     false, or when the system's Reduce Motion setting is on, the way
@@ -329,9 +335,7 @@ public struct ImageEditorCanvas: View {
           editingTarget: editingTarget,
           brush: brush
         )
-        // `EditingCanvasView` binds its source once, at creation. Tying the
-        // representable's identity to the image makes an image swap rebuild
-        // the canvas instead of leaving it bound to the old image.
+        // A different original gets a new viewport. Redevelopment keeps this one.
         .id(previewSource.source)
         .transition(.opacity.animation(.smooth))
         #elseif os(macOS)
@@ -347,7 +351,6 @@ public struct ImageEditorCanvas: View {
           onPointerChange: onPointerChange,
           pointSampling: pointSampling
         )
-        // `EditingCanvasView` binds its source once, at creation, as on iOS.
         .id(previewSource.source)
         .transition(.opacity.animation(.smooth))
         #endif
@@ -365,8 +368,8 @@ public struct ImageEditorCanvas: View {
           .transition(.opacity.animation(.smooth))
       }
     }
-    .task {
-      await previewSourceLoader.load()
+    .task(id: document.wrappedValue.rawDevelopment) { [development = document.wrappedValue.rawDevelopment] in
+      await previewSourceLoader.load(rawDevelopment: development)
     }
   }
 

@@ -36,7 +36,7 @@ struct ImageEditorAccessibilityTests {
     let document = try DocumentTestFixtures.makeDocument()
     let host = Host(document)
     // A preparation that fails leaves the editor unloaded for good.
-    let loader = PreviewSourceLoader(source: document.source) { _ in nil }
+    let loader = PreviewSourceLoader(source: document.source) { _, _ in nil }
 
     let mounted = mountEditor(
       ImageEditorContent(

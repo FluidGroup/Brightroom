@@ -28,17 +28,20 @@ import BrightroomEngine
 /// while the reader shows that image.
 ///
 /// Wrap the views of one open image in a reader: the image is decoded once
-/// while it is open, and its GPU-resident editing copy lives only that long.
-/// When `source` changes, the reader creates a loader for the new image and
-/// gives its content a new identity, so the views inside, and their state,
-/// start afresh over the new loader, and no view keeps the previous image's
-/// pixels.
+/// for each RAW development while it is open, and its GPU-resident editing
+/// copy lives only that long. When `source` changes, the reader creates a
+/// loader for the new image and gives its content a new identity, so the
+/// views inside, and their state, start afresh over the new loader, and no
+/// view keeps the previous image's pixels.
 ///
 /// The content shares the loader: pass it to
 /// `ImageEditorCanvas(document:previewSourceLoader:)`, and pass its
 /// `previewSource`, once loaded, to the views that read the canvas's pixels.
-/// The canvas starts loading when it appears; a view that needs the pixels
-/// without a canvas starts it with `.task { await loader.load() }`.
+/// The canvas asks the loader for its document's RAW development when it
+/// appears and whenever the development changes, so those views receive the
+/// developed pixels too. A view that needs the pixels without a canvas asks
+/// for the development itself:
+/// `.task(id: document.rawDevelopment) { await loader.load(rawDevelopment: document.rawDevelopment) }`.
 ///
 /// ```swift
 /// PreviewSourceReader(source: document.source) { loader in
@@ -78,8 +81,8 @@ extension PreviewSourceReader {
   private struct SourceScope: View {
 
     // `State(initialValue:)` is evaluated on every init but kept only for a
-    // new identity. A loader costs nothing until `load()`, so the discarded
-    // ones are cheap.
+    // new identity. A loader costs nothing until a load is asked of it, so
+    // the discarded ones are cheap.
     @State private var loader: PreviewSourceLoader
 
     private let content: (PreviewSourceLoader) -> Content

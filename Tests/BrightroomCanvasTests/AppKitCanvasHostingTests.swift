@@ -129,6 +129,23 @@ struct AppKitCanvasHostingTests {
     }
   }
 
+  /// Draws `compensated` over the loader's first pixels and the document's
+  /// own feature over any others, as a host does that makes up in the
+  /// feature for what the pixels lack until new ones arrive.
+  private struct CompensatingHost: View {
+    let document: ImageEditorDocument
+    let loader: PreviewSourceLoader
+    let firstImage: CIImage
+    let compensated: ImageEditorFeature
+
+    var body: some View {
+      let showsFirstImage = loader.previewSource?.image === firstImage
+      ImageEditorCanvas(document: .constant(document), previewSourceLoader: loader, areAnimationsEnabled: false)
+        .displayedFeature(showsFirstImage ? compensated : nil)
+        .editingTarget(nil)
+    }
+  }
+
   /// A canvas named `label` for VoiceOver, or left unnamed. Either way it is
   /// the same view, so a change of label updates the mounted canvas.
   private struct LabelHost: View {
@@ -357,7 +374,7 @@ struct AppKitCanvasHostingTests {
   func `A shared loader that fails shows the canvas load failure view`() async throws {
     let document = try Self.makeDocument()
     // A preparation that fails, as it does for pixels that cannot be decoded.
-    let loader = PreviewSourceLoader(source: document.source) { _ in nil }
+    let loader = PreviewSourceLoader(source: document.source) { _, _ in nil }
     await loader.load()
     try #require(loader.phase == .failed)
 
@@ -443,7 +460,7 @@ struct AppKitCanvasHostingTests {
     let (opening, gate) = AsyncStream<Void>.makeStream()
     defer { gate.finish() }
     // The preparation waits until the test finishes the gate.
-    let loader = PreviewSourceLoader(source: document.source) { source in
+    let loader = PreviewSourceLoader(source: document.source) { source, _ in
       for await _ in opening {}
       return await PreviewSource.make(from: source)
     }
@@ -514,6 +531,50 @@ struct AppKitCanvasHostingTests {
     try #require(canvas(of: second) == nil)
     proxy.zoomIn()
     #expect(firstCanvas.navigation.isFitted == false)
+  }
+
+  // MARK: - New pixels
+
+  @Test
+  func `The frame drawn for new pixels shows the feature the same update brings`() async throws {
+    let document = try Self.makeDocument()
+    let extent = CGRect(origin: .zero, size: Self.imageSize)
+    let firstImage = CIImage(color: CIColor(red: 0.2, green: 0.5, blue: 0.8)).cropped(to: extent)
+    let secondImage = CIImage(color: CIColor(red: 0.8, green: 0.5, blue: 0.2)).cropped(to: extent)
+    // The canvas asks for the default request, the first pixels; a request
+    // for another size prepares the second, as a RAW developed again would.
+    let loader = PreviewSourceLoader(source: document.source) { source, request in
+      let image = request.previewShortSideLength == PreviewSource.previewShortSideLength ? firstImage : secondImage
+      return PreviewSource(source: source, thumbnail: image, image: image)
+    }
+    var compensated = document.feature
+    compensated.effects.exposure = ExposureFeature(ev: 1)
+    let (hostingView, window) = Self.host(
+      CompensatingHost(document: document, loader: loader, firstImage: firstImage, compensated: compensated),
+      ordersFront: false
+    )
+    defer { Self.close(window) }
+    let drawn = try await Self.drawnCanvas(in: hostingView)
+    let canvas = try #require(drawn)
+    try #require(canvas.renderInputKey?.sourceImage == ObjectIdentifier(firstImage))
+    #expect(canvas.renderInputKey?.effects == compensated.effects)
+
+    await loader.load(.init(previewShortSideLength: 100))
+    try #require(loader.previewSource?.image === secondImage)
+    for _ in 0..<250 {
+      hostingView.layoutSubtreeIfNeeded()
+      if canvas.source.editingSourceImage === secondImage {
+        break
+      }
+      try await Task.sleep(for: .milliseconds(20))
+    }
+
+    // Checked before any later frame could build the feature: the update
+    // that brought the new pixels drew them with their own feature.
+    try #require(canvas.source.editingSourceImage === secondImage)
+    #expect(canvas.renderInputKey?.sourceImage == ObjectIdentifier(secondImage))
+    #expect(canvas.renderInputKey?.effects == document.feature.effects)
+    #expect(canvas.needsContentUpdate == false)
   }
 
   // MARK: - VoiceOver

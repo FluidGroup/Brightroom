@@ -147,9 +147,25 @@ PreviewSourceReader(source: document.source) { loader in
 
 On macOS, BrightroomUI has no built-in editor, so this is how you build one. There the canvas is a viewer: it shows the document's output with zoom and pan, takes zoom commands through `ImageEditorCanvasReader`, and reports its zoom (`onZoomChange(_:)`) and the pixel under the pointer (`onPointerChange(_:)`). Crop and brush editing are iOS only for now.
 
+### Developing RAW Images
+
+A supported RAW file or data buffer retains its original bytes. Read `source.kind` to discover its shooting white balance and baseline exposure. A document applies its RAW development before every feature, so you can change white balance after cropping or masking and keep the composition.
+
+```swift
+if case .raw(let properties) = document.source.kind {
+  try document.setRAWDevelopment(.init(
+    whiteBalance: .temperatureTint(kelvin: 5000, tint: properties.asShotTint),
+    exposureEV: 1
+  ))
+  document.commit()
+}
+```
+
+`document.makeInputImage()` builds the full-resolution input with these settings. `source.makeCIImage()` uses the shooting settings. Passing `RAWDevelopment()` to the document restores them.
+
 ### Saving and Resuming an Edit
 
-A document is a value, so keeping it keeps the edit and its undo history. To resume after the app restarts, store a reference to the source image and the feature's values in your own format, then rebuild the document with `ImageEditorDocument(source:feature:history:)`. Saving the history is optional; see [Saving parametric edits](docs/parametric-persistence.md).
+A document is a value, so keeping it keeps the edit and its undo history. To resume after the app restarts, store a reference to the source image and the feature and RAW development values from `document.snapshot` in your own format. Rebuild the document with `ImageEditorDocument(source:snapshot:history:)`. You can also save the undo and redo snapshots. [Saving parametric edits](docs/parametric-persistence.md)
 
 ### Exporting Large Images
 

@@ -86,6 +86,39 @@ enum VignetteRecipe {
 /// BrightroomUI uses them through package access.
 package enum ImageGeometry {
 
+  /// A whole-pixel, edge-clamped Lanczos downsample shared by exports and RAW previews.
+  package static func downsampled(_ image: CIImage, maxPixelSize: CGFloat) -> CIImage {
+    let extent = image.extent
+    let longest = max(extent.width, extent.height)
+    guard !extent.isInfinite, longest > maxPixelSize, longest > 0 else {
+      return image
+    }
+    // Decide the whole-pixel output size first, then scale each axis so the
+    // whole image fills exactly that size: no partial last row or column.
+    let scale = maxPixelSize / longest
+    let outputSize = CGSize(
+      width: max(1, (extent.width * scale).rounded()),
+      height: max(1, (extent.height * scale).rounded())
+    )
+    let horizontalScale = outputSize.width / extent.width
+    let verticalScale = outputSize.height / extent.height
+    return image
+      .transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
+      // Lanczos reads a few pixels past each edge. Clamp them, as
+      // `GaussianBlurFeature` does, so no transparent pixels from outside
+      // the image fade the edges.
+      .clampedToExtent()
+      .applyingFilter(
+        "CILanczosScaleTransform",
+        parameters: [
+          kCIInputScaleKey: verticalScale,
+          // The horizontal scale relative to `inputScale`.
+          kCIInputAspectRatioKey: horizontalScale / verticalScale,
+        ]
+      )
+      .cropped(to: CGRect(origin: .zero, size: outputSize))
+  }
+
   /// Translates the image so its extent starts at zero while preserving pixels.
   package static func removingExtentOffset(_ image: CIImage) -> CIImage {
     image.transformed(

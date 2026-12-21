@@ -51,8 +51,9 @@ struct EditingCanvasRepresentable: NSViewRepresentable {
     context.coordinator.applySwiftUIInputs {
       canvasView.areAnimationsEnabled = areAnimationsEnabled
       canvasView.fitMargin = fitMargin
-      canvasView.setAdjustmentRendering(adjustmentRendering)
       canvasView.setFeature(feature)
+      canvasView.setSource(source)
+      canvasView.setAdjustmentRendering(adjustmentRendering)
       canvasView.reportEditingTarget(editingTarget)
     }
     // The canvas can move under another registry.

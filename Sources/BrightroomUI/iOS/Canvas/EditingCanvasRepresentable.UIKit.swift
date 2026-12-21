@@ -134,6 +134,7 @@ struct EditingCanvasRepresentable: UIViewRepresentable {
     // - While feature changes are queued, the owner still holds the
     //   feature from before them, so they are applied to it for display.
     context.coordinator.applySwiftUIInputs {
+      canvasView.setSource(source)
       canvasView.setAdjustmentRendering(adjustmentRendering)
       if canvasView.clipsToGuide != clipsToGuide {
         canvasView.clipsToGuide = clipsToGuide

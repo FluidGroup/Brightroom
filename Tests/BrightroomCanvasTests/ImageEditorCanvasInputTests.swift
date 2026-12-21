@@ -117,7 +117,7 @@ struct ImageEditorCanvasInputTests {
     let (opening, gate) = AsyncStream<Void>.makeStream()
     defer { gate.finish() }
     // The preparation waits until the test finishes the gate.
-    let loader = PreviewSourceLoader(source: document.source) { source in
+    let loader = PreviewSourceLoader(source: document.source) { source, _ in
       await counter.increment()
       for await _ in opening {}
       return await PreviewSource.make(from: source)
@@ -146,7 +146,7 @@ struct ImageEditorCanvasInputTests {
     let document = try Self.makeDocument(size: Self.imageSize)
     let other = try Self.makeDocument(size: CGSize(width: 200, height: 400))
     let counter = Counter()
-    let loader = PreviewSourceLoader(source: other.source) { source in
+    let loader = PreviewSourceLoader(source: other.source) { source, _ in
       await counter.increment()
       return await PreviewSource.make(from: source)
     }
@@ -194,7 +194,7 @@ struct ImageEditorCanvasInputTests {
   @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil))
   func `A failed load is retried with a new loader of the same image, which the canvas starts and shows`() async throws {
     let document = try Self.makeDocument(size: Self.imageSize)
-    let failing = PreviewSourceLoader(source: document.source) { _ in nil }
+    let failing = PreviewSourceLoader(source: document.source) { _, _ in nil }
     let (hostingView, window) = Self.host(OwningHost(document: document, loader: failing))
     defer { Self.close(window) }
     try await Self.wait(in: hostingView, "The views did not start the failing loader") {

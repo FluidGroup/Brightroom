@@ -253,7 +253,7 @@ private struct RawRenderingDemoView: View {
     Form {
       Section {
         Button("Load RAW") {
-          loadRAW()
+          Task { await renderRAW(output: .memory) }
         }
 
         Button("Open ImageEditor") {
@@ -263,7 +263,9 @@ private struct RawRenderingDemoView: View {
         }
 
         Button("Write JPEG") {
-          writeJPEG()
+          let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("brightroom-raw-image.jpeg")
+          Task { await renderRAW(output: .file(url: url, fileType: .jpeg(quality: 0.9))) }
         }
       } footer: {
         Text(status)
@@ -282,51 +284,23 @@ private struct RawRenderingDemoView: View {
     )
   }
 
-  private func loadRAW() {
-    let url = DemoResource.url(forResource: "AppleRAW_1", ofType: "DNG")
-
-    guard
-      let filter = CIFilter(imageURL: url, options: [:]),
-      let outputImage = filter.outputImage
-    else {
-      status = "Failed to load RAW."
+  private func renderRAW(output: ExportRenderer.Output) async {
+    await documentStore.prepareDocument()
+    guard let document = documentStore.document else {
+      status = documentStore.loadingError ?? "Failed to load RAW."
       return
     }
-
-    let context = CIContext()
-    guard let cgImage = context.createCGImage(outputImage, from: outputImage.extent) else {
-      status = "Failed to create CGImage from RAW."
-      return
-    }
-
-    resultImage = .init(cgImage: cgImage)
-    status = "Loaded RAW: \(Int(outputImage.extent.width)) x \(Int(outputImage.extent.height))"
-  }
-
-  private func writeJPEG() {
-    let url = DemoResource.url(forResource: "AppleRAW_1", ofType: "DNG")
-
-    guard
-      let filter = CIFilter(imageURL: url, options: [:]),
-      let outputImage = filter.outputImage
-    else {
-      status = "Failed to load RAW."
-      return
-    }
-
-    let targetURL = FileManager.default.temporaryDirectory
-      .appendingPathComponent("brightroom-raw-image.jpeg")
-
     do {
-      try CIContext().writeJPEGRepresentation(
-        of: outputImage,
-        to: targetURL,
-        colorSpace: outputImage.colorSpace ?? CGColorSpaceCreateDeviceRGB(),
-        options: [:]
-      )
-      status = "Wrote \(targetURL.lastPathComponent)"
+      let rendered = try await document.render(options: .init(output: output))
+      if let url = rendered.fileURL {
+        status = "Wrote \(url.lastPathComponent)"
+      } else {
+        let image = try rendered.cgImage
+        resultImage = .init(cgImage: image)
+        status = "Loaded RAW: \(image.width) x \(image.height)"
+      }
     } catch {
-      status = "Failed to write JPEG: \(error)"
+      status = "Failed to render RAW: \(error)"
     }
   }
 }

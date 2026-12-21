@@ -61,36 +61,24 @@ enum PreviewTextureUpload {
     cgImage: CGImage,
     orientation: CGImagePropertyOrientation
   ) -> CIImage? {
-    guard
-      let device,
-      let context,
-      let commandQueue = device.makeCommandQueue()
-    else {
-      return nil
-    }
+    let pixelFormat: MTLPixelFormat = cgImage.bitsPerComponent > 8 ? .rgba16Float : .rgba8Unorm
+    return makeGPUResidentSource(
+      image: CIImage(cgImage: cgImage).oriented(orientation),
+      pixelFormat: pixelFormat,
+      colorSpace: cgImage.colorSpace ?? CGColorSpaceCreateDeviceRGB(),
+      context: context
+    )
+  }
 
-    let oriented = CIImage(cgImage: cgImage).oriented(orientation)
-    let extent = oriented.extent
-    guard
-      extent.isInfinite == false,
-      extent.isEmpty == false,
-      extent.width >= 1,
-      extent.height >= 1
-    else {
-      return nil
-    }
-
+  /// Materializes an oriented recipe directly into the texture the canvas samples.
+  static func makeGPUResidentSource(
+    image: CIImage, pixelFormat: MTLPixelFormat, colorSpace: CGColorSpace, context: CIContext?
+  ) -> CIImage? {
+    guard let device, let context, let commandQueue = device.makeCommandQueue() else { return nil }
+    let extent = image.extent
+    guard !extent.isInfinite, !extent.isEmpty, extent.width >= 1, extent.height >= 1 else { return nil }
     let width = Int(extent.width.rounded())
     let height = Int(extent.height.rounded())
-
-    // Match the texture depth to the source. An 8-bit source (the common case)
-    // carries no detail beyond 8 bits and no extended-range values, so an
-    // `rgba8Unorm` texture is lossless AND uses half the memory of half-float.
-    // Reserve `rgba16Float` for >8-bit / float sources (16-bit, HDR), where it
-    // preserves precision and out-of-[0,1] range. (`rgba8Unorm`, not the `_srgb`
-    // variant: the color space below carries the gamma encoding, so the sampler
-    // must store the bytes raw.)
-    let pixelFormat: MTLPixelFormat = cgImage.bitsPerComponent > 8 ? .rgba16Float : .rgba8Unorm
 
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
       pixelFormat: pixelFormat,
@@ -107,9 +95,8 @@ enum PreviewTextureUpload {
     // Encode in the source's own color space. Reading back through the same
     // space reproduces the source exactly; the float texture additionally keeps
     // wide-gamut / out-of-sRGB values intact for >8-bit sources.
-    let colorSpace = cgImage.colorSpace ?? CGColorSpaceCreateDeviceRGB()
     let renderBounds = CGRect(x: 0, y: 0, width: width, height: height)
-    let normalized = oriented.transformed(
+    let normalized = image.transformed(
       by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY)
     )
 
@@ -130,6 +117,7 @@ enum PreviewTextureUpload {
     // warm-up's "spinner until ready" behavior.
     commandBuffer.commit()
     commandBuffer.waitUntilCompleted()
+    guard commandBuffer.status == .completed else { return nil }
 
     EngineLog.debug(.preview, "Uploaded editing source to GPU texture (\(width)x\(height))")
 

@@ -71,7 +71,7 @@ final class EditingCanvasView: NSView, ViewportDisplayLinkOwner {
   /// views and the window edge around it.
   private static let focusRingInset: CGFloat = 4
 
-  let source: EditingCanvasSource
+  private(set) var source: EditingCanvasSource
 
   private(set) var feature: ImageEditorFeature
 
@@ -145,7 +145,7 @@ final class EditingCanvasView: NSView, ViewportDisplayLinkOwner {
   /// Drives the frames. Internal so tests can read whether it is paused or
   /// scheduled.
   let displayLink = ViewportDisplayLink()
-  private var renderInputKey: CanvasRenderInputKey?
+  private(set) var renderInputKey: CanvasRenderInputKey?
   private var committedStrokeRecords = CommittedStrokeRecords()
   private var scrollMode: ScrollMode?
   /// Whether the `.mayBegin` of the current touch was passed on and the
@@ -219,6 +219,14 @@ final class EditingCanvasView: NSView, ViewportDisplayLinkOwner {
   }
 
   // MARK: - Inputs
+
+  func setSource(_ source: EditingCanvasSource) {
+    guard source.editingSourceImage !== self.source.editingSourceImage else { return }
+    self.source = source
+    updateContent()
+    drawFrame()
+    requestFrames()
+  }
 
   /// Shows `feature`. The zoom and pan are kept unless the crop output
   /// changes size, which shows the new output fitted.
