@@ -164,12 +164,14 @@ The project uses swift-state-graph for observable state. When modifying state-re
    member, `if`, or leaving a node out). An exact neutral bypass (returning
    the input image itself) belongs inside `apply(to:context:)`.
 5. To surface it in ImageEditor, add an optional member to
-   `ImageEditorFeature.Effects` (its `body` order is the evaluation order) and
-   an `ImageEditor.Adjustment` case. An effect the output frame decides (one
-   that reads its input extent, like the vignette) is instead a top-level
-   optional member of `ImageEditorFeature` after `crop`, which the canvas
-   draws with its post-crop pass (`docs/vision-of-editing.md`, "Decided
-   Semantics"). A host's own effect gets no member: it goes in
+   `ImageEditorFeature.Effects` (its `body` order is the evaluation order),
+   and the same parameter, in that order, to the initializer that takes every
+   member; add an `ImageEditor.Adjustment` case to give it a control in iOS's
+   Adjust mode. An effect the output frame decides (one that reads its input
+   extent, like the vignette) is instead a top-level optional member of
+   `ImageEditorFeature` after `crop`, which the canvas draws with its
+   post-crop pass (`docs/vision-of-editing.md`, "Decided Semantics"). A
+   host's own effect gets no member: it goes in
    `ImageEditorFeature.Effects.custom`, evaluated after the built-in
    members, which the editor never edits and Reset keeps.
 6. Test it against an explicit Core Image recipe in
@@ -242,6 +244,7 @@ The project uses swift-state-graph for observable state. When modifying state-re
 - Parametric tests are in `Tests/BrightroomParametricTests/`
 - Document tests (`EditingDocument`, its history, `SourceImage`, and the
   ImageEditor document flows) are in `Tests/BrightroomEngineDocumentTests/`
+- Document tests also cover effects and adjustment mapping
 - Canvas tests (`CanvasNavigation`, the zoom report (`CanvasZoomTests`), the
   canvas's shared render path, and on macOS the AppKit canvas, its hosting
   and its reports) are in `Tests/BrightroomCanvasTests/`.
