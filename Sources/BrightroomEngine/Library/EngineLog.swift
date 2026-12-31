@@ -45,13 +45,7 @@ enum EngineLog {
 
 extension OSLog {
 
-  static let renderer: OSLog = {
-#if false
-    return OSLog.init(subsystem: "BrightroomEngine", category: "🎨 Renderer")
-#else
-    return .disabled
-#endif
-  }()
+  static let renderer: OSLog = .disabled
 
   static let preview = OSLog.init(subsystem: "BrightroomEngine", category: "Preview")
 
