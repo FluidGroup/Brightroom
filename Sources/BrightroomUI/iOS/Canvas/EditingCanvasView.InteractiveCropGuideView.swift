@@ -1198,32 +1198,6 @@ private final class MaskView: CodeBasedView {
   }
 }
 
-/*
-extension UIPanGestureRecognizer {
-  
-  func pointTranslation(in view: UIView?) -> CGPoint {
-    
-    let translation = self.translation(in: view)
-
-    var point = CGPoint()
-    
-    if abs(translation.x) >= 1 {
-      point.x = translation.x
-      self.setTranslation(.init(x: 0, y: translation.y), in: view)
-    }
-    
-    if abs(translation.y) >= 1 {
-      point.y = translation.y
-      self.setTranslation(.init(x: translation.x, y: 0), in: view)
-    }
-            
-    return point
-    
-  }
-  
-}
-*/
-
 private extension NSLayoutConstraint {
 
   /// Sets the priority and returns the constraint, for building one inline.

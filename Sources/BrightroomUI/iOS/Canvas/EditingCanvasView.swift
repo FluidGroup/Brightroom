@@ -865,17 +865,6 @@ final class EditingCanvasView: UIView, ViewportDisplayLinkOwner {
     guideView.setCropInsideOverlay(view)
   }
 
-  func swapCropRectangleDirection() {
-    guard var crop = state.proposedCrop else {
-      return
-    }
-
-    crop.updateCropExtentIfNeeded(
-      toFitAspectRatio: AspectRatio(crop.outputCropExtent.size).swapped()
-    )
-    setProposedCrop(crop, forcesLayout: true)
-  }
-
   /**
    Displays an overlay that covers the area out of cropping extent.
    Given view's frame would be adjusted automatically.
@@ -2311,30 +2300,12 @@ extension EditingCanvasView {
 }
 
 extension UIEdgeInsets {
-  fileprivate func inversed() -> Self {
-    .init(
-      top: -top,
-      left: -left,
-      bottom: -bottom,
-      right: -right
-    )
-  }
-
   func multiplied(_ value: CGFloat) -> Self {
     .init(
       top: top * value,
       left: left * value,
       bottom: bottom * value,
       right: right * value
-    )
-  }
-
-  fileprivate func minZero() -> Self {
-    .init(
-      top: max(0, top),
-      left: max(0, left),
-      bottom: max(0, bottom),
-      right: max(0, right)
     )
   }
 }

@@ -56,16 +56,6 @@ extension EditingCanvasView {
 
   final class ImagePlatterView: UIView {
 
-    #if DEBUG
-    private let debugShapeLayer: CAShapeLayer = {
-      let layer = CAShapeLayer()
-      layer.strokeColor = UIColor.systemBlue.cgColor
-      layer.lineWidth = 2
-      layer.fillColor = nil
-      return layer
-    }()
-    #endif
-
     override init(frame: CGRect) {
       super.init(frame: frame)
 
@@ -76,21 +66,6 @@ extension EditingCanvasView {
     required init?(coder: NSCoder) {
       fatalError("init(coder:) has not been implemented")
     }
-    
-    override func layoutSubviews() {
-      super.layoutSubviews()
-      #if DEBUG
-      layer.addSublayer(debugShapeLayer)
-      debugShapeLayer.frame = bounds
-      #endif
-    }
-
-    func _debug_setPath(path: UIBezierPath) {
-      #if DEBUG
-      debugShapeLayer.path = path.cgPath
-      #endif
-    }
-
   }
 
 }
