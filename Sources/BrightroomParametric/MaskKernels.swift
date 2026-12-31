@@ -95,8 +95,4 @@ extension CIImage {
   static func transparentImage(extent: CGRect) -> CIImage {
     CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: extent)
   }
-
-  static func opaqueWhiteImage(extent: CGRect) -> CIImage {
-    CIImage(color: CIColor(red: 1, green: 1, blue: 1, alpha: 1)).cropped(to: extent)
-  }
 }

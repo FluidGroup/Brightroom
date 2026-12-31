@@ -15,15 +15,6 @@ import Foundation
 /// logarithm.
 nonisolated enum ToneCurveSceneLinearShaper {
 
-  /// The normalized editor coordinate corresponding to scene-linear black.
-  static let normalizedBlack = 0.0
-
-  /// The normalized editor coordinate corresponding to 18% scene-linear gray.
-  static let normalizedMiddleGray = 0.5
-
-  /// The normalized editor coordinate corresponding to plus seven stops.
-  static let normalizedUpperBound = 1.0
-
   private static let lowerStop = -7.0
   private static let upperStop = 7.0
   private static let stopRange = upperStop - lowerStop
