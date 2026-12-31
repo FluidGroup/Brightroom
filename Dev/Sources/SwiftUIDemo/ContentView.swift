@@ -90,10 +90,8 @@ struct ContentView: View {
             DocumentEditorDemoView()
           }
 
-          if #available(iOS 16, *) {
-            NavigationLink("Pick image") {
-              WorkingOnPicked()
-            }
+          NavigationLink("Pick image") {
+            WorkingOnPicked()
           }
 
           NavigationLink("Rendering") {
