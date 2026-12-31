@@ -49,7 +49,6 @@ let package = Package(
       dependencies: [
         "BrightroomEngine",
         "BrightroomParametric",
-        .product(name: "StateGraph", package: "swift-state-graph"),
       ]
     ),
     .testTarget(
