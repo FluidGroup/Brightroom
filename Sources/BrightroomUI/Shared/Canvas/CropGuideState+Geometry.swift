@@ -80,10 +80,6 @@ extension CropGuideState {
     scrollViewContentSize().width / max(imageSize.width, 1)
   }
 
-  func scaleForDrawing() -> CGFloat {
-    imageToPlatterScale()
-  }
-
   /// Returns the crop scroll view's zoom range for a crop guide of
   /// `guideSize`, whose bounding box after the aggregated rotation is
   /// `visibleSize`.

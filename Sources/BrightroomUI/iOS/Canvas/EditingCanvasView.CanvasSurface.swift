@@ -261,19 +261,6 @@ extension EditingCanvasView {
       )
       let sourceInsets = rawInsets.multiplied(scale)
 
-#if false
-      let maxRectInPlatter = imagePlatterView.convert(
-        guideRectInPlatter.inset(by: rawInsets.inversed()),
-        to: imagePlatterView
-      )
-
-      let path = UIBezierPath()
-      path.append(.init(rect: guideRectInPlatter))
-      path.append(.init(rect: maxRectInPlatter))
-
-      imagePlatterView._debug_setPath(path: path)
-#endif
-
       var patternAngleDegree = crop.aggregatedRotation.degrees.truncatingRemainder(dividingBy: 360)
       if patternAngleDegree > 0 {
         patternAngleDegree -= 360
